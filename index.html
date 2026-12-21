@@ -191,10 +191,11 @@ function resizeImage(file, max) {
   });
 }
 // Fenêtre de confirmation intégrée (les confirm() natifs sont bloqués dans certaines vues).
-function askConfirm(msg, okLabel) {
+function showAlert(msg) { return askConfirm(msg, 'OK', true); } // message important, avec un seul bouton
+function askConfirm(msg, okLabel, alone) {
   return new Promise(function (res) {
     var d = document.createElement('div'); d.className = 'm-back'; d.style.zIndex = 70;
-    d.innerHTML = '<div class="m-box"><p style="font-size:17px;line-height:1.45;margin:4px 0 16px"></p><div class="row"><span class="sp"></span><button class="btn" data-c="0">Annuler</button><button class="btn primary" data-c="1"></button></div></div>';
+    d.innerHTML = '<div class="m-box"><p style="font-size:17px;line-height:1.45;margin:4px 0 16px;white-space:pre-line"></p><div class="row"><span class="sp"></span>' + (alone ? '' : '<button class="btn" data-c="0">Annuler</button>') + '<button class="btn primary" data-c="1"></button></div></div>';
     d.querySelector('p').textContent = msg;
     d.querySelector('[data-c="1"]').textContent = okLabel || 'Confirmer';
     d.addEventListener('click', function (e) {
@@ -875,11 +876,13 @@ function recStatus(s) {
 }
 function recBoxHTML() {
   var s = E.story, st = recStatus(s), v = S.settings;
-  var line = st.parts ? (st.f || st.m ? '✔ Enregistré : ' + (st.f ? st.f + '/' + st.parts + ' passages en voix féminine (' + esc(v.recVoiceF) + ')' : '') + (st.f && st.m ? ', ' : '') + (st.m ? st.m + '/' + st.parts + ' en voix masculine (' + esc(v.recVoiceM) + ')' : '') : 'Pas encore enregistrée : la voix de la tablette sera utilisée.') : 'Rien à enregistrer (pas de texte).';
+  var miss = st.genders.reduce(function (a, g) { return a + st.parts - st[g]; }, 0);
+  var line = st.parts ? (st.f || st.m ? (miss ? '⚠️ Il manque ' + miss + ' passage' + (miss > 1 ? 's' : '') + ' (lus en attendant avec la voix de la tablette). ' : '') + '✔ Enregistré : ' + (st.f ? st.f + '/' + st.parts + ' passages en voix féminine (' + esc(v.recVoiceF) + ')' : '') + (st.f && st.m ? ', ' : '') + (st.m ? st.m + '/' + st.parts + ' en voix masculine (' + esc(v.recVoiceM) + ')' : '') : 'Pas encore enregistrée : la voix de la tablette sera utilisée.') : 'Rien à enregistrer (pas de texte).';
   return '<div class="box" id="recBox"><div class="h3">🎙️ Voix expressive (Gemini)</div>' +
     '<p class="muted">Gemini lit l\'histoire avec une vraie voix de conteur, pleine d\'intonation. Chaque passage est enregistré <b>une seule fois</b> dans la tablette, puis rejoué même sans Internet. ' +
     st.parts + ' passage' + (st.parts > 1 ? 's' : '') + ' = ' + st.parts * (v.recBoth ? 2 : 1) + ' demande' + (st.parts * (v.recBoth ? 2 : 1) > 1 ? 's' : '') + ' à Gemini' + (v.recBoth ? ' (les deux voix)' : '') + '.</p>' +
-    '<div class="muted" id="recLine">' + (REC.busy ? '⏳ Enregistrement ' + REC.done + '/' + REC.total + '… (environ 10 à 40 secondes par passage)' : line) + '</div>' +
+    '<div class="muted" id="recLine">' + (REC.busy ? recProgressText() : line) + '</div>' +
+    (!REC.busy && REC.note && REC.noteFor === s.id ? '<div style="margin-top:6px;padding:8px 10px;border-radius:10px;background:#fff3cd;color:#664d03">' + esc(REC.note) + '</div>' : '') +
     '<div style="margin-top:6px">' + (REC.busy ? '<button class="btn small" data-a="recStop">⏹ Arrêter</button>' :
       '<button class="btn small primary" data-a="recVoices">🎙️ ' + (st.f || st.m ? 'Compléter / mettre à jour' : 'Enregistrer les voix') + '</button>' +
       (st.f || st.m ? '<button class="btn small" data-a="recClear">🗑 Effacer les voix enregistrées</button>' : '')) + '</div>' +
@@ -900,24 +903,62 @@ function recVoices() {
   var jobs = [];
   gs.forEach(function (g) { parts.forEach(function (t) { if (!recKey(s, t, g)) jobs.push({ t: t, g: g }); }); });
   if (!jobs.length) { toast('Tout est déjà enregistré ✔'); return saveEditor(true); }
-  REC.busy = true; REC.stop = false; REC.done = 0; REC.total = jobs.length; refreshRecBox();
-  var i = 0, err = null;
+  REC.busy = true; REC.stop = false; REC.done = 0; REC.total = jobs.length; REC.wait = 0; REC.note = ''; REC.noteFor = s.id; refreshRecBox();
+  var i = 0, err = null, retries = 0, daily = false;
   function next() {
     if (REC.stop || i >= jobs.length || !E) return finish();
-    var j = jobs[i++];
+    var j = jobs[i];
     geminiTTS(fixPron(j.t), j.g === 'f' ? S.settings.recVoiceF : S.settings.recVoiceM).then(function (blob) {
       if (!E || E.story !== s) return;
       var key = 'rec-' + uid(); E.pending[key] = blob; s.rec[hashText(j.t) + j.g] = key; E.dirty = true;
-      REC.done++; refreshRecBox(); next();
-    }, function (e) { err = e; finish(); });
+      i++; retries = 0; REC.done++; refreshRecBox(); next();
+    }, function (e) {
+      var q = quotaInfo(e);
+      if (q && q.daily) { daily = true; err = e; return finish(); }
+      // limite par minute, ou service surchargé : on attend puis on reprend tout seul (2 fois au plus pour un même passage)
+      if ((q || e.status === 503 || e.status === 529) && retries < 2) { retries++; return waitThen((q && q.wait) || (e.status === 429 ? 60 : 20), next); }
+      if (e.status === 429) daily = true; // toujours refusé après avoir attendu : c'est la limite du jour
+      err = e; finish();
+    });
+  }
+  function waitThen(sec, fn) {
+    REC.wait = Math.ceil(sec) + 2; refreshRecBox();
+    var t = setInterval(function () {
+      if (REC.stop || !E) { clearInterval(t); REC.wait = 0; return finish(); }
+      REC.wait--; var l = document.getElementById('recLine'); if (l) l.textContent = recProgressText();
+      if (REC.wait <= 0) { clearInterval(t); fn(); }
+    }, 1000);
   }
   function finish() {
-    REC.busy = false;
+    if (!REC.busy) return; REC.busy = false; REC.wait = 0;
     if (!E || E.story !== s) return;
-    if (err) toast('Arrêt : ' + (err.message || err) + (REC.done ? ' Les passages déjà faits sont gardés.' : ''), 8000);
+    var left = REC.total - REC.done;
+    if (daily) {
+      REC.note = '⚠️ Limite du jour de Gemini atteinte : il reste ' + left + ' passage' + (left > 1 ? 's' : '') + ' à enregistrer. Touchez « Compléter » demain.';
+      showAlert('⚠️ Limite journalière de Gemini atteinte\n\n' + REC.done + ' passage' + (REC.done > 1 ? 's' : '') + ' enregistré' + (REC.done > 1 ? 's' : '') + ' sur ' + REC.total + '. Il en reste ' + left + '.\n\nCeux qui sont faits sont gardés. Revenez demain dans cette histoire et touchez « 🎙️ Compléter » : seuls les passages manquants seront demandés. En attendant, ils sont lus avec la voix de la tablette.');
+    } else if (err) {
+      var msg = err.status === 404 ? 'Modèle de voix introuvable (« ' + S.settings.ttsModel + ' »). Vérifiez son nom dans Réglages → Voix expressive.' : (err.message || String(err));
+      REC.note = '⚠️ Arrêt : ' + msg;
+      showAlert('L\'enregistrement s\'est arrêté\n\n' + msg + '\n\n' + REC.done + ' passage' + (REC.done > 1 ? 's' : '') + ' enregistré' + (REC.done > 1 ? 's' : '') + ' sur ' + REC.total + ' (gardés).');
+    } else if (REC.stop && left) {
+      REC.note = 'Arrêté : il reste ' + left + ' passage' + (left > 1 ? 's' : '') + ' à enregistrer.';
+    }
     if (REC.done) saveEditor(true); else refreshRecBox();
   }
   next();
+}
+function recProgressText() {
+  return REC.wait > 0 ? '⏳ Gemini demande de patienter (limite par minute) : reprise dans ' + REC.wait + ' s… (' + REC.done + '/' + REC.total + ' faits)'
+    : '⏳ Enregistrement ' + REC.done + '/' + REC.total + '… (environ 10 à 40 secondes par passage)';
+}
+function quotaInfo(e) { // limite atteinte ? par jour ou par minute, et combien de temps attendre
+  if (!e || e.status !== 429) return null;
+  var txt = (e.raw || '') + ' ' + JSON.stringify(e.body || {});
+  var daily = /per ?day|perday|daily|par jour/i.test(txt);
+  var m = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(txt) || /retry in (\d+(?:\.\d+)?) ?s/i.exec(txt);
+  var wait = m ? parseFloat(m[1]) : 0;
+  if (!daily && wait > 600) daily = true; // attendre plus de 10 minutes : on considère que c'est pour la journée
+  return { daily: daily, wait: wait };
 }
 function recClear() {
   askConfirm('Effacer les voix enregistrées de cette histoire ? La voix de la tablette sera de nouveau utilisée.', 'Effacer').then(function (ok) {
@@ -1434,7 +1475,7 @@ function aiKeyOk() { if (aiProv() === 'claudeapp') return true; return S.setting
 function aiFetchJSON(url, opts) {
   return fetch(url, opts).then(function (r) {
     return r.json().catch(function () { return null; }).then(function (j) {
-      if (!r.ok) { var e = new Error(aiApiError(r.status, j)); e.status = r.status; e.raw = (j && j.error && j.error.message) || ''; throw e; }
+      if (!r.ok) { var e = new Error(aiApiError(r.status, j)); e.status = r.status; e.raw = (j && j.error && j.error.message) || ''; e.body = j; throw e; }
       return j;
     });
   });
