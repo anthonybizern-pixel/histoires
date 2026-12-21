@@ -291,7 +291,7 @@ function asBlob(v) { if (!v) return null; if (v instanceof Blob) return v; if (v
 function getBlob(key) { return dbGet('blobs', key).then(asBlob); }
 
 /* =============== Données =============== */
-var DEFAULTS = { maxVolume: 0.8, sleepMin: 0, voiceURI: '', rate: 0.95, pitch: 1.05, fullscreen: true, speakChoices: true, announceTitles: false, seeded: false, aiProvider: 'gemini', geminiKey: '', geminiModel: 'gemini-3.8-flash', aiKey: '', kidsAge: '5', kidsNames: '', voiceMode: 'random', voiceF: '', voiceM: '', pron: 'pokeball = pokéball\npokemon = pokémon', ctVoiceF: 'airy', ctVoiceM: 'buttery', bgOn: true, bgVolume: 0.3 };
+var DEFAULTS = { maxVolume: 0.8, sleepMin: 0, voiceURI: '', rate: 0.95, pitch: 1.05, fullscreen: true, speakChoices: true, announceTitles: false, seeded: false, aiProvider: 'gemini', geminiKey: '', geminiModel: 'gemini-3.8-flash', aiKey: '', kidsAge: '5', kidsNames: '', voiceMode: 'random', voiceF: '', voiceM: '', pron: 'pokeball = pokéball\npokemon = pokémon', ctVoiceF: 'airy', ctVoiceM: 'buttery', bgOn: true, bgVolume: 0.3, recVoiceF: 'Aoede', recVoiceM: 'Puck', recBoth: false, ttsModel: 'gemini-3.8-flash-tts', ttsStyle: 'Conteur pour jeunes enfants : voix chaleureuse, douce et expressive, rythme posé, pleine d\'émotion dans les dialogues' };
 var S = { folders: [], stories: [], settings: clone(DEFAULTS) };
 function sortAll() { S.folders.sort(function (a, b) { return a.order - b.order; }); S.stories.sort(function (a, b) { return a.order - b.order; }); }
 function loadAll() {
@@ -309,7 +309,11 @@ function folderOf(fid) { return S.folders.filter(function (f) { return f.id === 
 function storyById(id) { return S.stories.filter(function (s) { return s.id === id; })[0]; }
 function folderColor(fid) { var f = folderOf(fid); return f ? f.color : '#B39DFF'; }
 function newNode(id) { return { id: id, title: '', art: { emoji: '⭐' }, mode: 'tts', text: '', audioKey: null, audioName: '', children: [] }; }
-function blobKeysOf(story) { var k = []; Object.keys(story.nodes).forEach(function (id) { var n = story.nodes[id]; if (n.audioKey) k.push(n.audioKey); }); return k; }
+function blobKeysOf(story) {
+  var k = []; Object.keys(story.nodes).forEach(function (id) { var n = story.nodes[id]; if (n.audioKey) k.push(n.audioKey); });
+  if (story.rec) Object.keys(story.rec).forEach(function (h) { k.push(story.rec[h]); }); // voix enregistrées
+  return k;
+}
 
 function seed() {
   var fid = uid();
@@ -403,6 +407,10 @@ function startStory(sid) {
   // Voix tirée au sort pour toute l'histoire : féminine ou masculine
   P.gender = S.settings.voiceMode === 'random' ? (Math.random() < 0.5 ? 'f' : 'm') : null;
   P.vpick = Math.floor(Math.random() * 1000);
+  // Voix enregistrées avec Gemini : on garde le même genre si l'histoire en a, sinon celui qui existe
+  var have = recGenders(P.story);
+  P.recG = have.indexOf(P.gender) >= 0 ? P.gender : (have.length ? have[Math.floor(Math.random() * have.length)] : null);
+  if (P.recG && S.settings.voiceMode === 'random') P.gender = P.recG; // les phrases non enregistrées gardent le même genre
   bgCtx(); // débloque le son d'ambiance pendant le toucher de l'enfant
   startSleepTimer(); keepAwake(true);
   goNode(P.story.rootId);
@@ -422,14 +430,35 @@ function choiceNames() {
   var n = P.story.nodes[P.nodeId];
   return n.children.map(function (c) { return P.story.nodes[c].title; }).filter(Boolean);
 }
-function announceChoices(prefix) {
-  var names = choiceNames(); var txt = prefix || '';
+function choiceSpeech(story, nid, prefix) { // la phrase dite à une question : la question puis les choix
+  var n = story.nodes[nid], txt = prefix || '';
+  var names = n.children.map(function (c) { return story.nodes[c] && story.nodes[c].title; }).filter(Boolean);
   if (S.settings.speakChoices && names.length) txt += (txt ? ' ' : '') + names.join(', ou, ') + ' ?';
+  return txt;
+}
+function questionText(n) { return n.mode === 'tts' && n.text && n.text.trim() ? n.text.trim() : 'Que choisis-tu ?'; }
+function announceChoices(prefix) {
+  var txt = choiceSpeech(P.story, P.nodeId, prefix);
   if (txt.trim()) speakQueue(txt);
+}
+function playRecorded(key, mode, nid, onFail) { // joue une voix enregistrée comme un fichier audio
+  P.mode = mode;
+  getBlob(key).then(function (b) {
+    if (P.nodeId !== nid || P.mode !== mode) return;
+    if (!b) { P.mode = null; onFail(); return; }
+    P.url = URL.createObjectURL(b); audio.src = P.url; audio.volume = S.settings.maxVolume;
+    var p = audio.play(); if (mode === 'mp3') setPlaying(true);
+    if (p && p.catch) p.catch(function () { if (mode === 'mp3') setPlaying(false); else P.mode = null; });
+  });
 }
 function playQuestion() {
   var nid = P.nodeId, n = P.story.nodes[nid];
-  if (n.mode === 'mp3' && n.audioKey) {
+  P.qRec = false;
+  var rk = n.mode !== 'mp3' && recKey(P.story, choiceSpeech(P.story, nid, questionText(n)), P.recG);
+  if (rk) {
+    P.qRec = true;
+    playRecorded(rk, 'question', nid, function () { P.qRec = false; announceChoices(questionText(n)); });
+  } else if (n.mode === 'mp3' && n.audioKey) {
     P.mode = 'question';
     getBlob(n.audioKey).then(function (b) {
       if (P.nodeId !== nid || P.mode !== 'question') return;
@@ -438,7 +467,7 @@ function playQuestion() {
       var p = audio.play(); if (p && p.catch) p.catch(function () { P.mode = null; });
     });
   } else {
-    announceChoices(n.mode === 'tts' && n.text && n.text.trim() ? n.text.trim() : 'Que choisis-tu ?');
+    announceChoices(questionText(n));
   }
 }
 function chooseOption(id) {
@@ -458,7 +487,10 @@ function playNode(nid) {
   var n = P.story.nodes[nid];
   screen = { name: 'player' }; renderPlayer();
   storyBg(nid);
-  if (n.mode === 'mp3' && n.audioKey) {
+  var rk = n.mode === 'tts' && n.text && n.text.trim() && recKey(P.story, n.text, P.recG);
+  if (rk) {
+    playRecorded(rk, 'mp3', nid, function () { P.recG = null; playNode(nid); }); // enregistrement perdu : voix de la tablette
+  } else if (n.mode === 'mp3' && n.audioKey) {
     P.mode = 'mp3';
     getBlob(n.audioKey).then(function (b) {
       if (P.nodeId !== nid || P.mode !== 'mp3') return;
@@ -510,7 +542,7 @@ function nodeDone() {
 }
 audio.addEventListener('ended', function () {
   if (P.mode === 'mp3') nodeDone();
-  else if (P.mode === 'question') { P.mode = null; announceChoices(''); }
+  else if (P.mode === 'question') { P.mode = null; if (!P.qRec) announceChoices(''); }
 });
 audio.addEventListener('timeupdate', function () { if (P.mode === 'mp3' && audio.duration) setProgress(audio.currentTime / audio.duration); });
 function setProgress(r) { var el = document.getElementById('prog'); if (el) el.style.width = Math.round(Math.min(1, r) * 100) + '%'; }
@@ -782,6 +814,126 @@ function bgStop(fade) {
 function bgPause(on) { if (!BG.ctx || !BG.master) return; try { if (on) BG.ctx.suspend(); else BG.ctx.resume(); } catch (e) {} }
 function storyBg(nid) { if (S.settings.bgOn) bgStart(storyAmbiance(P.story, nid)); }
 
+/* ----- Voix expressive enregistrée avec Gemini (une seule fois, puis rejouée hors ligne) -----
+   story.rec = { empreinte du texte + 'f' ou 'm' : clé du son }. Si le texte change, l'ancien enregistrement n'est plus utilisé. */
+var GVOICES = [ // le genre est indicatif (Google ne le précise pas) : écoutez avec « Essayer »
+  ['Aoede', 'légère', 'f'], ['Sulafat', 'chaleureuse', 'f'], ['Achernar', 'douce', 'f'], ['Vindemiatrix', 'tendre', 'f'], ['Kore', 'assurée', 'f'], ['Leda', 'jeune', 'f'],
+  ['Zephyr', 'lumineuse', 'f'], ['Despina', 'veloutée', 'f'], ['Callirrhoe', 'détendue', 'f'], ['Autonoe', 'lumineuse', 'f'], ['Erinome', 'claire', 'f'], ['Laomedeia', 'enjouée', 'f'], ['Gacrux', 'mûre', 'f'], ['Pulcherrima', 'directe', 'f'],
+  ['Puck', 'enjoué', 'm'], ['Achird', 'amical', 'm'], ['Charon', 'posé', 'm'], ['Umbriel', 'détendu', 'm'], ['Algieba', 'velouté', 'm'], ['Fenrir', 'énergique', 'm'], ['Orus', 'assuré', 'm'],
+  ['Iapetus', 'clair', 'm'], ['Enceladus', 'soufflé', 'm'], ['Sadachbia', 'vif', 'm'], ['Zubenelgenubi', 'décontracté', 'm'], ['Schedar', 'égal', 'm'], ['Algenib', 'rocailleux', 'm'], ['Alnilam', 'assuré', 'm'], ['Rasalgethi', 'informatif', 'm'], ['Sadaltager', 'savant', 'm']
+];
+function hashText(t) { t = String(t || '').trim(); var h = 5381; for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + '.' + t.length; }
+function recKey(story, text, g) { return !!(g && story && story.rec) && story.rec[hashText(text) + g] || null; }
+function spokenParts(story) { // tout ce que la voix dira dans cette histoire
+  var out = [];
+  Object.keys(story.nodes).forEach(function (id) {
+    var n = story.nodes[id];
+    if (n.children && n.children.length) { if (n.mode !== 'mp3') out.push(choiceSpeech(story, id, questionText(n))); }
+    else if (n.mode === 'tts' && n.text && n.text.trim()) out.push(n.text.trim());
+  });
+  return out.filter(function (t, i) { return t.trim() && out.indexOf(t) === i; });
+}
+function recGenders(story) { return ['f', 'm'].filter(function (g) { return spokenParts(story).some(function (t) { return recKey(story, t, g); }); }); }
+function b64ToBytes(b64) { var bin = atob(b64), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+function pcmToWav(pcm, rate) { // ajoute l'en-tête WAV à un son brut 16 bits mono
+  var h = new DataView(new ArrayBuffer(44));
+  function s(o, t) { for (var i = 0; i < t.length; i++) h.setUint8(o + i, t.charCodeAt(i)); }
+  s(0, 'RIFF'); h.setUint32(4, 36 + pcm.length, true); s(8, 'WAVE'); s(12, 'fmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, rate, true); h.setUint32(28, rate * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); s(36, 'data'); h.setUint32(40, pcm.length, true);
+  return new Blob([h.buffer, pcm], { type: 'audio/wav' });
+}
+function findAudio(o) { // cherche le son (base64) dans la réponse, quelle que soit sa forme
+  if (!o || typeof o !== 'object') return null;
+  if (typeof o.data === 'string' && o.data.length > 200) return { data: o.data, mime: o.mime_type || o.mimeType || '' };
+  var ks = Object.keys(o);
+  for (var i = 0; i < ks.length; i++) { var r = findAudio(o[ks[i]]); if (r) return r; }
+  return null;
+}
+function geminiTTS(text, voice) {
+  var base = 'https://generativelanguage.googleapis.com/v1beta/', model = (S.settings.ttsModel || 'gemini-3.8-flash-tts').trim(), style = (S.settings.ttsStyle || '').trim();
+  var headers = { 'content-type': 'application/json', 'x-goog-api-key': (S.settings.geminiKey || '').trim() };
+  var part = { type: 'text', text: text }; if (style) part.annotations = [{ type: 'speech_metadata', style: style }];
+  var body = { model: model, input: [{ type: 'user_input', content: [part] }], response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice: voice }] } };
+  return aiFetchJSON(base + 'interactions', { method: 'POST', headers: headers, body: JSON.stringify(body) }).catch(function (e) {
+    if (e.status !== 404 && !(e.status === 400 && !/key/i.test(e.raw || ''))) throw e;
+    // ancienne forme de l'API (generateContent)
+    var body2 = { contents: [{ parts: [{ text: text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } };
+    return aiFetchJSON(base + 'models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', headers: headers, body: JSON.stringify(body2) });
+  }).then(function (j) {
+    var a = findAudio(j); if (!a) throw new Error('Gemini n\'a pas renvoyé de son.');
+    var u = b64ToBytes(a.data);
+    if (u[0] === 82 && u[1] === 73 && u[2] === 70 && u[3] === 70) return new Blob([u], { type: 'audio/wav' }); // déjà un WAV
+    if (/mpeg|mp3|ogg|opus/i.test(a.mime)) return new Blob([u], { type: a.mime.split(';')[0] });
+    var m = /rate=(\d+)/.exec(a.mime); return pcmToWav(u, m ? +m[1] : 24000);
+  });
+}
+var REC = { busy: false, done: 0, total: 0, stop: false };
+function recStatus(s) {
+  var parts = spokenParts(s), gs = recGenders(s);
+  var n = function (g) { return parts.filter(function (t) { return recKey(s, t, g); }).length; };
+  return { parts: parts.length, f: n('f'), m: n('m'), genders: gs };
+}
+function recBoxHTML() {
+  var s = E.story, st = recStatus(s), v = S.settings;
+  var line = st.parts ? (st.f || st.m ? '✔ Enregistré : ' + (st.f ? st.f + '/' + st.parts + ' passages en voix féminine (' + esc(v.recVoiceF) + ')' : '') + (st.f && st.m ? ', ' : '') + (st.m ? st.m + '/' + st.parts + ' en voix masculine (' + esc(v.recVoiceM) + ')' : '') : 'Pas encore enregistrée : la voix de la tablette sera utilisée.') : 'Rien à enregistrer (pas de texte).';
+  return '<div class="box" id="recBox"><div class="h3">🎙️ Voix expressive (Gemini)</div>' +
+    '<p class="muted">Gemini lit l\'histoire avec une vraie voix de conteur, pleine d\'intonation. Chaque passage est enregistré <b>une seule fois</b> dans la tablette, puis rejoué même sans Internet. ' +
+    st.parts + ' passage' + (st.parts > 1 ? 's' : '') + ' = ' + st.parts * (v.recBoth ? 2 : 1) + ' demande' + (st.parts * (v.recBoth ? 2 : 1) > 1 ? 's' : '') + ' à Gemini' + (v.recBoth ? ' (les deux voix)' : '') + '.</p>' +
+    '<div class="muted" id="recLine">' + (REC.busy ? '⏳ Enregistrement ' + REC.done + '/' + REC.total + '… (environ 10 à 40 secondes par passage)' : line) + '</div>' +
+    '<div style="margin-top:6px">' + (REC.busy ? '<button class="btn small" data-a="recStop">⏹ Arrêter</button>' :
+      '<button class="btn small primary" data-a="recVoices">🎙️ ' + (st.f || st.m ? 'Compléter / mettre à jour' : 'Enregistrer les voix') + '</button>' +
+      (st.f || st.m ? '<button class="btn small" data-a="recClear">🗑 Effacer les voix enregistrées</button>' : '')) + '</div>' +
+    '<div class="muted">Après une modification du texte, touchez à nouveau ce bouton : seuls les passages changés sont réenregistrés.</div></div>';
+}
+function refreshRecBox() { var b = document.getElementById('recBox'); if (b && E) b.outerHTML = recBoxHTML(); }
+function recVoices() {
+  if (REC.busy) return;
+  if (IN_CLAUDE) { toast('Dans la page Claude, Gemini n\'est pas joignable. Faites-le depuis l\'appli installée sur la tablette.', 6000); return; }
+  if (!(S.settings.geminiKey || '').trim()) { toast('Ajoutez d\'abord votre clé Gemini dans Réglages.', 5000); return; }
+  var s = E.story, parts = spokenParts(s); if (!parts.length) { toast('Écrivez d\'abord le texte de l\'histoire.'); return; }
+  s.rec = s.rec || {};
+  var gs;
+  if (S.settings.recBoth) gs = ['f', 'm'];
+  else { var have = recGenders(s); gs = have.length ? [have[0]] : [Math.random() < 0.5 ? 'f' : 'm']; } // une voix tirée au sort par histoire
+  var keep = {}; parts.forEach(function (t) { ['f', 'm'].forEach(function (g) { keep[hashText(t) + g] = 1; }); });
+  Object.keys(s.rec).forEach(function (h) { if (!keep[h]) { delete s.rec[h]; E.dirty = true; } }); // anciens textes
+  var jobs = [];
+  gs.forEach(function (g) { parts.forEach(function (t) { if (!recKey(s, t, g)) jobs.push({ t: t, g: g }); }); });
+  if (!jobs.length) { toast('Tout est déjà enregistré ✔'); return saveEditor(true); }
+  REC.busy = true; REC.stop = false; REC.done = 0; REC.total = jobs.length; refreshRecBox();
+  var i = 0, err = null;
+  function next() {
+    if (REC.stop || i >= jobs.length || !E) return finish();
+    var j = jobs[i++];
+    geminiTTS(fixPron(j.t), j.g === 'f' ? S.settings.recVoiceF : S.settings.recVoiceM).then(function (blob) {
+      if (!E || E.story !== s) return;
+      var key = 'rec-' + uid(); E.pending[key] = blob; s.rec[hashText(j.t) + j.g] = key; E.dirty = true;
+      REC.done++; refreshRecBox(); next();
+    }, function (e) { err = e; finish(); });
+  }
+  function finish() {
+    REC.busy = false;
+    if (!E || E.story !== s) return;
+    if (err) toast('Arrêt : ' + (err.message || err) + (REC.done ? ' Les passages déjà faits sont gardés.' : ''), 8000);
+    if (REC.done) saveEditor(true); else refreshRecBox();
+  }
+  next();
+}
+function recClear() {
+  askConfirm('Effacer les voix enregistrées de cette histoire ? La voix de la tablette sera de nouveau utilisée.', 'Effacer').then(function (ok) {
+    if (!ok || !E) return; E.story.rec = {}; E.dirty = true; saveEditor(true);
+  });
+}
+function recTry(g) { // court essai d'une voix Gemini (1 demande)
+  if (IN_CLAUDE) { toast('Gemini n\'est pas joignable depuis la page Claude.'); return; }
+  if (!(S.settings.geminiKey || '').trim()) { toast('Ajoutez d\'abord votre clé Gemini.'); return; }
+  var name = g === 'f' ? S.settings.recVoiceF : S.settings.recVoiceM;
+  toast('Gemini prépare la voix ' + name + '…', 30000);
+  geminiTTS(fixPron('Il était une fois, dans une forêt enchantée, une petite renarde très curieuse. « Oh ! » s\'écria-t-elle, « qu\'est-ce que c\'est que ça ? »'), name).then(function (b) {
+    toast('▶ ' + name, 2000); stopPreview(); pvUrl = URL.createObjectURL(b); pv.src = pvUrl; pv.volume = S.settings.maxVolume; pv.play();
+  }, function (e) { toast('Erreur : ' + (e.message || e), 8000); });
+}
+
 /* ----- Minuterie de sommeil & écran ----- */
 function startSleepTimer() {
   if (!S.settings.sleepMin || P.sleepActive) return;
@@ -910,6 +1062,22 @@ function tabSettings() {
     '<textarea rows="5" data-set="pron" placeholder="pokeball = pokéball">' + esc(s.pron || '') + '</textarea>' +
     '<div class="muted">Une ligne par mot : <b>mot écrit = comment le dire</b>. Écrivez la prononciation comme elle se lit en français, avec les accents (ex : <i>Pikachu = Pikatchou</i>, <i>Ash = Ache</i>). Le pluriel en « s » est compris tout seul. Le texte affiché ne change pas, seule la voix en tient compte.</div>' +
     '<div><button class="btn small" data-a="testPron">▶ Écouter ces mots</button></div></div>' +
+    '<div class="box"><div class="h3">🎙️ Voix expressive (Gemini)</div>' +
+    '<div class="muted">Pour qu\'une histoire soit lue avec intonation, ouvrez-la (Modifier) et touchez <b>🎙️ Enregistrer les voix</b>. Votre clé Gemini (rubrique IA ci-dessous) est utilisée ; l\'enregistrement est gardé sur la tablette et marche hors ligne.' +
+    (IN_CLAUDE ? ' <b>Non disponible dans la page Claude</b> : faites-le depuis l\'appli installée.' : '') + '</div>' +
+    ['F', 'M'].map(function (x) {
+      var k = 'recVoice' + x, g = x.toLowerCase();
+      return '<label class="f">' + (x === 'F' ? '👩 Voix féminine' : '👨 Voix masculine') + '</label><div class="row"><select data-set="' + k + '" style="flex:1;margin-right:8px">' +
+        GVOICES.filter(function (gv) { return gv[2] === g; }).concat(GVOICES.filter(function (gv) { return gv[2] !== g; })).map(function (gv) {
+          return '<option value="' + gv[0] + '"' + (s[k] === gv[0] ? ' selected' : '') + '>' + gv[0] + ' – ' + gv[1] + '</option>';
+        }).join('') + '</select><button class="btn small" data-a="recTry" data-g="' + g + '">▶ Essayer</button></div>';
+    }).join('') +
+    '<div class="muted">« Essayer » fait lire une phrase par Gemini (1 demande). Les voix sont classées par genre probable, mais Google ne l\'indique pas : fiez-vous à l\'écoute.</div>' +
+    '<label class="chk"><input type="checkbox" data-set="recBoth"' + (s.recBoth ? ' checked' : '') + '> Enregistrer les deux voix pour chaque histoire (féminine ou masculine tirée au sort à chaque écoute, mais 2 fois plus de demandes et de place)</label>' +
+    '<div class="muted">Sinon, une seule voix est tirée au sort et enregistrée pour chaque histoire.</div>' +
+    '<label class="f">Façon de raconter</label><textarea rows="2" data-set="ttsStyle">' + esc(s.ttsStyle || '') + '</textarea>' +
+    '<label class="f">Modèle de voix Gemini</label><input type="text" data-set="ttsModel" value="' + esc(s.ttsModel) + '" placeholder="gemini-3.8-flash-tts">' +
+    '<div class="muted">Avec l\'offre gratuite, le nombre de demandes par jour est limité (voir aistudio.google.com/rate-limit) : si la limite est atteinte, les passages déjà faits sont gardés et vous pourrez compléter le lendemain. Un passage de 3 minutes occupe environ 9 Mo.</div></div>' +
     '<div class="box" id="aiSettings"><div class="h3">✨ Création d\'histoires par l\'IA</div>' +
     (IN_CLAUDE ? '<div class="muted" style="margin-bottom:8px">Dans cette page Claude, les histoires sont écrites par Claude avec votre compte claude.ai : aucune clé n\'est nécessaire (une autorisation vous sera demandée la première fois). Les réglages ci-dessous servent à la version installée.</div>' : '') +
     '<label class="f">Service d\'IA</label><select data-set="aiProvider"><option value="gemini"' + (s.aiProvider === 'gemini' ? ' selected' : '') + '>Google Gemini (offre gratuite possible)</option><option value="claude"' + (s.aiProvider === 'claude' ? ' selected' : '') + '>Claude (Anthropic, payant)</option></select>' +
@@ -1006,9 +1174,9 @@ function renderEditor() {
     AMB_LIST.map(function (a) { return '<option value="' + a[0] + '"' + ((s.ambiance || 'auto') === a[0] ? ' selected' : '') + '>' + a[1] + '</option>'; }).join('') + '</select>' +
     '<button class="btn small" data-a="ambPreview">▶ Écouter</button><button class="btn small" data-a="stopPreview">⏹</button></div>' +
     '<div class="muted">Bruitage ou petite musique joués doucement sous la voix. « Automatique » choisit d\'après les mots de l\'histoire (mer, forêt, nuit…).</div></div>' +
-    (E.ai ? '<div class="box ai-banner">✨ <b>Histoire écrite par l\'IA.</b> Relisez et écoutez les passages (bouton ▶ Écouter), modifiez ce que vous voulez, changez les images, puis touchez <b>Enregistrer</b>.</div>' : '') +
+    (E.ai ? '<div class="box ai-banner">✨ <b>Histoire écrite par l\'IA.</b> Relisez et écoutez les passages (bouton ▶ Écouter), modifiez ce que vous voulez, changez les images, puis touchez <b>Enregistrer</b>. Pour une voix de conteur expressive, touchez <b>🎙️ Enregistrer les voix</b> en bas de page.</div>' : '') +
     '<div class="box"><div class="h3">Déroulé de l\'histoire</div><p class="muted">Histoire simple : un seul son, raconté en entier. Histoire à choix : l\'enfant répond d\'abord à une ou plusieurs <b>questions</b> (le héros, le lieu…), puis l\'<b>histoire</b> correspondant à ses choix est racontée en entier, sans interruption. Ajouter un choix transforme le passage en question.</p>' +
-    nodeHTML(s.rootId, 0, '') + '</div>' +
+    nodeHTML(s.rootId, 0, '') + '</div>' + recBoxHTML() +
     (E.isNew ? '' : '<div class="box"><button class="btn danger" data-a="deleteStory">🗑 Supprimer cette histoire</button></div>') +
     '</div></div>';
   window.scrollTo(0, y);
@@ -1055,6 +1223,15 @@ function preview(nid) {
       var p = pv.play(); if (p && p.catch) p.catch(function () { toast('Ce format audio n\'est pas lisible ici.'); });
     });
   } else {
+    if (!n.text.trim() && !n.children.length) { toast('Écrivez d\'abord un texte.'); return; }
+    var said = n.children.length ? choiceSpeech(E.story, nid, questionText(n)) : n.text.trim();
+    var rk = recKey(E.story, said, 'f') || recKey(E.story, said, 'm');
+    if (rk) { // voix enregistrée avec Gemini
+      (E.pending[rk] ? Promise.resolve(E.pending[rk]) : getBlob(rk)).then(function (blob) {
+        if (!blob) return; pvUrl = URL.createObjectURL(blob); pv.src = pvUrl; pv.volume = S.settings.maxVolume; pv.play();
+      });
+      return;
+    }
     if (!n.text.trim()) { toast('Écrivez d\'abord un texte.'); return; }
     if (useCT()) { ctSay(n.text); return; }
     if (!window.speechSynthesis) { toast('Pas de voix de synthèse sur cet appareil.'); return; }
@@ -1062,12 +1239,12 @@ function preview(nid) {
   }
 }
 function leaveEditor() {
-  function leave() { stopPreview(); E = null; go('parent', { tab: 'stories' }); }
+  function leave() { stopPreview(); REC.stop = true; E = null; go('parent', { tab: 'stories' }); }
   if (E && E.dirty) askConfirm('Quitter sans enregistrer les modifications ?', 'Quitter').then(function (ok) { if (ok) leave(); });
   else leave();
 }
-function saveEditor() {
-  var s = E.story; stopPreview();
+function saveEditor(stay) { // stay : enregistre sans quitter l'éditeur (après l'enregistrement des voix)
+  var s = E.story; if (stay !== true) { stopPreview(); REC.stop = true; }
   if (!s.title.trim()) s.title = 'Sans titre';
   var old = storyById(s.id);
   if (old && old.folderId !== s.folderId) s.order = storiesOf(s.folderId).length;
@@ -1078,7 +1255,9 @@ function saveEditor() {
   oldKeys.forEach(function (k) { if (used.indexOf(k) < 0) jobs.push(dbDel('blobs', k)); });
   toast('Enregistrement…', 10000);
   Promise.all(jobs).then(function () { return dbPut('stories', s.id, s); }).then(loadAll).then(function () {
-    toast('Histoire enregistrée ✔'); E = null; go('parent', { tab: 'stories' });
+    toast('Histoire enregistrée ✔');
+    if (stay === true && E && E.story === s) { E.pending = {}; E.dirty = false; E.isNew = false; renderEditor(); return; }
+    E = null; go('parent', { tab: 'stories' });
   }).catch(function (e) { toast('Erreur : ' + (e && e.message || e) + ' (espace plein ?)', 6000); });
 }
 function deleteStory(s) {
@@ -1630,6 +1809,10 @@ var A = {
   preview: function (el) { preview(el.dataset.id); },
   stopPreview: stopPreview,
   ambPreview: ambPreview,
+  recVoices: recVoices,
+  recStop: function () { REC.stop = true; toast('Arrêt après le passage en cours…'); },
+  recClear: recClear,
+  recTry: function (el) { recTry(el.dataset.g); },
   testPron: function () { // lit chaque mot de la liste tel qu'il est écrit (la correction s'applique à la lecture)
     var words = (S.settings.pron || '').split(/\n/).map(function (l) { var m = l.match(/^\s*(.+?)\s*(?:=|→|->|:)/); return m && m[1]; }).filter(Boolean);
     if (!words.length) { toast('La liste est vide.'); return; }
