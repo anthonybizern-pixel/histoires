@@ -409,7 +409,7 @@ function startStory(sid) {
   P.gender = S.settings.voiceMode === 'random' ? (Math.random() < 0.5 ? 'f' : 'm') : null;
   P.vpick = Math.floor(Math.random() * 1000);
   // Voix enregistrées avec Gemini : on garde le même genre si l'histoire en a, sinon celui qui existe
-  var have = recGenders(P.story);
+  var have = storyVoiceSrc(P.story) === 'ai' ? recGenders(P.story) : [];
   P.recG = have.indexOf(P.gender) >= 0 ? P.gender : (have.length ? have[Math.floor(Math.random() * have.length)] : null);
   if (P.recG && S.settings.voiceMode === 'random') P.gender = P.recG; // les phrases non enregistrées gardent le même genre
   bgCtx(); // débloque le son d'ambiance pendant le toucher de l'enfant
@@ -874,11 +874,22 @@ function recStatus(s) {
   var n = function (g) { return parts.filter(function (t) { return recKey(s, t, g); }).length; };
   return { parts: parts.length, f: n('f'), m: n('m'), genders: gs };
 }
+// Choix par histoire : 'tablet' (synthèse de l'appareil) ou 'ai' (voix enregistrées avec Gemini).
+// Les anciennes histoires sans choix utilisent leurs enregistrements s'il y en a.
+function storyVoiceSrc(s) { return s.voiceSrc || (s.rec && Object.keys(s.rec).length ? 'ai' : 'tablet'); }
 function recBoxHTML() {
   var s = E.story, st = recStatus(s), v = S.settings;
   var miss = st.genders.reduce(function (a, g) { return a + st.parts - st[g]; }, 0);
   var line = st.parts ? (st.f || st.m ? (miss ? '⚠️ Il manque ' + miss + ' passage' + (miss > 1 ? 's' : '') + ' (lus en attendant avec la voix de la tablette). ' : '') + '✔ Enregistré : ' + (st.f ? st.f + '/' + st.parts + ' passages en voix féminine (' + esc(v.recVoiceF) + ')' : '') + (st.f && st.m ? ', ' : '') + (st.m ? st.m + '/' + st.parts + ' en voix masculine (' + esc(v.recVoiceM) + ')' : '') : 'Pas encore enregistrée : la voix de la tablette sera utilisée.') : 'Rien à enregistrer (pas de texte).';
-  return '<div class="box" id="recBox"><div class="h3">🎙️ Voix expressive (Gemini)</div>' +
+  var src = storyVoiceSrc(s), nrec = s.rec ? Object.keys(s.rec).length : 0;
+  var head = '<div class="box" id="recBox"><div class="h3">🔊 Voix de lecture</div>' +
+    '<div><button class="btn small' + (src === 'tablet' ? ' on' : '') + '" data-a="voiceSrc" data-v="tablet">🗣️ Voix de la tablette</button>' +
+    '<button class="btn small' + (src === 'ai' ? ' on' : '') + '" data-a="voiceSrc" data-v="ai">🎙️ Voix IA expressive (Gemini)</button></div>';
+  if (src === 'tablet') return head + '<p class="muted">Les textes sont lus par la voix de synthèse de la tablette (Réglages → Voix) : gratuit et immédiat, mais sans intonation.' +
+    (nrec ? ' Les voix IA déjà enregistrées pour cette histoire sont gardées mais ne sont pas utilisées.' : '') + '</p></div>';
+  var warn = IN_CLAUDE ? '<div class="muted">⚠️ Dans la page Claude, Gemini n\'est pas joignable : l\'enregistrement se fait depuis l\'appli installée.</div>'
+    : (!(v.geminiKey || '').trim() ? '<div class="muted">⚠️ Ajoutez d\'abord votre clé Gemini dans Réglages (rubrique IA).</div>' : '');
+  return head + warn +
     '<p class="muted">Gemini lit l\'histoire avec une vraie voix de conteur, pleine d\'intonation. Chaque passage est enregistré <b>une seule fois</b> dans la tablette, puis rejoué même sans Internet. ' +
     st.parts + ' passage' + (st.parts > 1 ? 's' : '') + ' = ' + st.parts * (v.recBoth ? 2 : 1) + ' demande' + (st.parts * (v.recBoth ? 2 : 1) > 1 ? 's' : '') + ' à Gemini' + (v.recBoth ? ' (les deux voix)' : '') + '.</p>' +
     '<div class="muted" id="recLine">' + (REC.busy ? recProgressText() : line) + '</div>' +
@@ -894,7 +905,7 @@ function recVoices() {
   if (IN_CLAUDE) { toast('Dans la page Claude, Gemini n\'est pas joignable. Faites-le depuis l\'appli installée sur la tablette.', 6000); return; }
   if (!(S.settings.geminiKey || '').trim()) { toast('Ajoutez d\'abord votre clé Gemini dans Réglages.', 5000); return; }
   var s = E.story, parts = spokenParts(s); if (!parts.length) { toast('Écrivez d\'abord le texte de l\'histoire.'); return; }
-  s.rec = s.rec || {};
+  s.rec = s.rec || {}; s.voiceSrc = 'ai';
   var gs;
   if (S.settings.recBoth) gs = ['f', 'm'];
   else { var have = recGenders(s); gs = have.length ? [have[0]] : [Math.random() < 0.5 ? 'f' : 'm']; } // une voix tirée au sort par histoire
@@ -1104,7 +1115,7 @@ function tabSettings() {
     '<div class="muted">Une ligne par mot : <b>mot écrit = comment le dire</b>. Écrivez la prononciation comme elle se lit en français, avec les accents (ex : <i>Pikachu = Pikatchou</i>, <i>Ash = Ache</i>). Le pluriel en « s » est compris tout seul. Le texte affiché ne change pas, seule la voix en tient compte.</div>' +
     '<div><button class="btn small" data-a="testPron">▶ Écouter ces mots</button></div></div>' +
     '<div class="box"><div class="h3">🎙️ Voix expressive (Gemini)</div>' +
-    '<div class="muted">Pour qu\'une histoire soit lue avec intonation, ouvrez-la (Modifier) et touchez <b>🎙️ Enregistrer les voix</b>. Votre clé Gemini (rubrique IA ci-dessous) est utilisée ; l\'enregistrement est gardé sur la tablette et marche hors ligne.' +
+    '<div class="muted">Pour qu\'une histoire soit lue avec intonation, ouvrez-la (Modifier), et en bas de page, dans <b>🔊 Voix de lecture</b>, choisissez <b>🎙️ Voix IA expressive</b> puis <b>Enregistrer les voix</b>. Cela marche pour les histoires écrites par l\'IA comme pour celles que vous écrivez vous-même. Votre clé Gemini (rubrique IA ci-dessous) est utilisée ; l\'enregistrement est gardé sur la tablette et marche hors ligne.' +
     (IN_CLAUDE ? ' <b>Non disponible dans la page Claude</b> : faites-le depuis l\'appli installée.' : '') + '</div>' +
     ['F', 'M'].map(function (x) {
       var k = 'recVoice' + x, g = x.toLowerCase();
@@ -1215,7 +1226,7 @@ function renderEditor() {
     AMB_LIST.map(function (a) { return '<option value="' + a[0] + '"' + ((s.ambiance || 'auto') === a[0] ? ' selected' : '') + '>' + a[1] + '</option>'; }).join('') + '</select>' +
     '<button class="btn small" data-a="ambPreview">▶ Écouter</button><button class="btn small" data-a="stopPreview">⏹</button></div>' +
     '<div class="muted">Bruitage ou petite musique joués doucement sous la voix. « Automatique » choisit d\'après les mots de l\'histoire (mer, forêt, nuit…).</div></div>' +
-    (E.ai ? '<div class="box ai-banner">✨ <b>Histoire écrite par l\'IA.</b> Relisez et écoutez les passages (bouton ▶ Écouter), modifiez ce que vous voulez, changez les images, puis touchez <b>Enregistrer</b>. Pour une voix de conteur expressive, touchez <b>🎙️ Enregistrer les voix</b> en bas de page.</div>' : '') +
+    (E.ai ? '<div class="box ai-banner">✨ <b>Histoire écrite par l\'IA.</b> Relisez et écoutez les passages (bouton ▶ Écouter), modifiez ce que vous voulez, changez les images, puis touchez <b>Enregistrer</b>. Pour une voix de conteur expressive, choisissez <b>🎙️ Voix IA expressive</b> en bas de page puis <b>Enregistrer les voix</b>.</div>' : '') +
     '<div class="box"><div class="h3">Déroulé de l\'histoire</div><p class="muted">Histoire simple : un seul son, raconté en entier. Histoire à choix : l\'enfant répond d\'abord à une ou plusieurs <b>questions</b> (le héros, le lieu…), puis l\'<b>histoire</b> correspondant à ses choix est racontée en entier, sans interruption. Ajouter un choix transforme le passage en question.</p>' +
     nodeHTML(s.rootId, 0, '') + '</div>' + recBoxHTML() +
     (E.isNew ? '' : '<div class="box"><button class="btn danger" data-a="deleteStory">🗑 Supprimer cette histoire</button></div>') +
@@ -1229,12 +1240,12 @@ function nodeHTML(nid, depth, label) {
   if (!isRoot) h += '<label class="f">Nom du choix (affiché et lu à l\'enfant)</label><input type="text" data-n="' + nid + '" data-k="title" value="' + esc(n.title) + '" placeholder="Ex : Pikachu">' +
     '<label class="f">Image du choix</label>' + artPicker('node:' + nid, n.art, '#ece8ff');
   h += '<label class="f">' + (isQ ? '❓ Question posée à l\'enfant (court)' : '📖 Histoire racontée en entier') + '</label><div><button class="btn small' + (n.mode === 'mp3' ? ' on' : '') + '" data-a="nodeMode" data-id="' + nid + '" data-m="mp3">🎵 Fichier audio</button>' +
-    '<button class="btn small' + (n.mode === 'tts' ? ' on' : '') + '" data-a="nodeMode" data-id="' + nid + '" data-m="tts">🗣️ Texte lu par la tablette</button></div>';
+    '<button class="btn small' + (n.mode === 'tts' ? ' on' : '') + '" data-a="nodeMode" data-id="' + nid + '" data-m="tts">🗣️ Texte lu à voix haute</button></div>';
   if (n.mode === 'mp3') {
     h += '<div class="row" style="margin-top:6px"><button class="btn small" data-a="nodeAudio" data-id="' + nid + '">📂 ' + (n.audioKey ? 'Changer de fichier' : 'Choisir un fichier') + '</button>' +
       '<span class="muted" style="margin:0 8px">' + (n.audioKey ? esc(n.audioName || 'fichier audio') : 'Aucun fichier choisi') + '</span></div>';
   } else {
-    h += '<textarea rows="' + (isQ ? 2 : 6) + '" style="margin-top:6px" data-n="' + nid + '" data-k="text" placeholder="' + (isQ ? 'Ex : Quel héros veux-tu ?' : 'Écrivez ici l\'histoire que la tablette lira…') + '">' + esc(n.text) + '</textarea>';
+    h += '<textarea rows="' + (isQ ? 2 : 6) + '" style="margin-top:6px" data-n="' + nid + '" data-k="text" placeholder="' + (isQ ? 'Ex : Quel héros veux-tu ?' : 'Écrivez ici l\'histoire qui sera lue à voix haute…') + '">' + esc(n.text) + '</textarea>';
   }
   if (isQ) h += '<div class="muted">Après la question, les noms des choix sont lus à voix haute (réglable).</div>';
   h += '<div><button class="btn small" data-a="preview" data-id="' + nid + '">▶ Écouter</button><button class="btn small" data-a="stopPreview">⏹ Stop</button></div>';
@@ -1266,7 +1277,7 @@ function preview(nid) {
   } else {
     if (!n.text.trim() && !n.children.length) { toast('Écrivez d\'abord un texte.'); return; }
     var said = n.children.length ? choiceSpeech(E.story, nid, questionText(n)) : n.text.trim();
-    var rk = recKey(E.story, said, 'f') || recKey(E.story, said, 'm');
+    var rk = storyVoiceSrc(E.story) === 'ai' && (recKey(E.story, said, 'f') || recKey(E.story, said, 'm'));
     if (rk) { // voix enregistrée avec Gemini
       (E.pending[rk] ? Promise.resolve(E.pending[rk]) : getBlob(rk)).then(function (blob) {
         if (!blob) return; pvUrl = URL.createObjectURL(blob); pv.src = pvUrl; pv.volume = S.settings.maxVolume; pv.play();
@@ -1851,6 +1862,7 @@ var A = {
   stopPreview: stopPreview,
   ambPreview: ambPreview,
   recVoices: recVoices,
+  voiceSrc: function (el) { if (REC.busy || !E) return; E.story.voiceSrc = el.dataset.v; E.dirty = true; refreshRecBox(); },
   recStop: function () { REC.stop = true; toast('Arrêt après le passage en cours…'); },
   recClear: recClear,
   recTry: function (el) { recTry(el.dataset.g); },
