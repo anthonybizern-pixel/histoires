@@ -292,7 +292,7 @@ function asBlob(v) { if (!v) return null; if (v instanceof Blob) return v; if (v
 function getBlob(key) { return dbGet('blobs', key).then(asBlob); }
 
 /* =============== Données =============== */
-var DEFAULTS = { maxVolume: 0.8, sleepMin: 0, voiceURI: '', rate: 0.95, pitch: 1.05, fullscreen: true, speakChoices: true, announceTitles: false, seeded: false, aiProvider: 'gemini', geminiKey: '', geminiModel: 'gemini-3.8-flash', aiKey: '', kidsAge: '5', kidsNames: '', voiceMode: 'random', voiceF: '', voiceM: '', pron: 'pokeball = pokéball\npokemon = pokémon', ctVoiceF: 'airy', ctVoiceM: 'buttery', bgOn: true, bgVolume: 0.3, recVoiceF: 'Aoede', recVoiceM: 'Puck', recBoth: false, ttsModel: 'gemini-3.8-flash-tts', ttsStyle: 'Conteur pour jeunes enfants : voix chaleureuse, douce et expressive, rythme posé, pleine d\'émotion dans les dialogues' };
+var DEFAULTS = { maxVolume: 0.8, sleepMin: 0, voiceURI: '', rate: 0.95, pitch: 1.05, fullscreen: true, speakChoices: true, announceTitles: false, seeded: false, aiProvider: 'gemini', geminiKey: '', geminiModel: 'gemini-3.8-flash', aiKey: '', kidsAge: '5', kidsNames: '', voiceMode: 'random', voiceF: '', voiceM: '', pron: 'pokeball = pokéball\npokemon = pokémon', ctVoiceF: 'airy', ctVoiceM: 'buttery', bgOn: true, bgVolume: 0.3, recVoiceF: 'Aoede', recVoiceM: 'Puck', recBoth: false, ttsModel: 'gemini-3.8-flash-tts', ttsFallback: true, ttsStyle: 'Conteur pour jeunes enfants : voix chaleureuse, douce et expressive, rythme posé, pleine d\'émotion dans les dialogues' };
 var S = { folders: [], stories: [], settings: clone(DEFAULTS) };
 function sortAll() { S.folders.sort(function (a, b) { return a.order - b.order; }); S.stories.sort(function (a, b) { return a.order - b.order; }); }
 function loadAll() {
@@ -850,8 +850,21 @@ function findAudio(o) { // cherche le son (base64) dans la réponse, quelle que 
   for (var i = 0; i < ks.length; i++) { var r = findAudio(o[ks[i]]); if (r) return r; }
   return null;
 }
-function geminiTTS(text, voice) {
-  var base = 'https://generativelanguage.googleapis.com/v1beta/', model = (S.settings.ttsModel || 'gemini-3.8-flash-tts').trim(), style = (S.settings.ttsStyle || '').trim();
+// Modèles de voix Gemini : chacun a sa propre limite gratuite par jour.
+var TTS_MODELS = [
+  ['gemini-3.8-flash-tts', 'Gemini 3.8 Flash TTS – meilleure qualité'],
+  ['gemini-3.8-flash-lite-tts', 'Gemini 3.8 Flash Lite TTS – plus léger, souvent plus de demandes'],
+  ['gemini-3.1-flash-tts-preview', 'Gemini 3.1 Flash TTS (préversion)'],
+  ['gemini-2.5-flash-preview-tts', 'Gemini 2.5 Flash TTS (préversion, plus ancien)']
+];
+function ttsModelOrder() { // le modèle choisi d'abord, puis les autres (si le relais automatique est activé)
+  var first = (S.settings.ttsModel || TTS_MODELS[0][0]).trim();
+  var others = TTS_MODELS.map(function (m) { return m[0]; }).filter(function (m) { return m !== first; });
+  return S.settings.ttsFallback === false ? [first] : [first].concat(others);
+}
+function geminiTTS(text, voice, model) {
+  var base = 'https://generativelanguage.googleapis.com/v1beta/', style = (S.settings.ttsStyle || '').trim();
+  model = model || (S.settings.ttsModel || TTS_MODELS[0][0]).trim();
   var headers = { 'content-type': 'application/json', 'x-goog-api-key': (S.settings.geminiKey || '').trim() };
   var part = { type: 'text', text: text }; if (style) part.annotations = [{ type: 'speech_metadata', style: style }];
   var body = { model: model, input: [{ type: 'user_input', content: [part] }], response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice: voice }] } };
@@ -915,20 +928,27 @@ function recVoices() {
   gs.forEach(function (g) { parts.forEach(function (t) { if (!recKey(s, t, g)) jobs.push({ t: t, g: g }); }); });
   if (!jobs.length) { toast('Tout est déjà enregistré ✔'); return saveEditor(true); }
   REC.busy = true; REC.stop = false; REC.done = 0; REC.total = jobs.length; REC.wait = 0; REC.note = ''; REC.noteFor = s.id; refreshRecBox();
-  var i = 0, err = null, retries = 0, daily = false;
+  var i = 0, err = null, retries = 0, daily = false, models = ttsModelOrder(), mi = 0, tried = [];
+  function nextModel(why) { // limite du jour (ou modèle indisponible) : on passe au modèle suivant
+    tried.push(models[mi] + ' (' + why + ')'); mi++; retries = 0;
+    if (mi >= models.length) return false;
+    toast(why + ' sur ' + models[mi - 1] + ' : on continue avec ' + models[mi] + '.', 5000);
+    return true;
+  }
   function next() {
     if (REC.stop || i >= jobs.length || !E) return finish();
     var j = jobs[i];
-    geminiTTS(fixPron(j.t), j.g === 'f' ? S.settings.recVoiceF : S.settings.recVoiceM).then(function (blob) {
+    geminiTTS(fixPron(j.t), j.g === 'f' ? S.settings.recVoiceF : S.settings.recVoiceM, models[mi]).then(function (blob) {
       if (!E || E.story !== s) return;
       var key = 'rec-' + uid(); E.pending[key] = blob; s.rec[hashText(j.t) + j.g] = key; E.dirty = true;
       i++; retries = 0; REC.done++; refreshRecBox(); next();
     }, function (e) {
       var q = quotaInfo(e);
-      if (q && q.daily) { daily = true; err = e; return finish(); }
+      if (e.status === 404) { if (nextModel('modèle indisponible')) return next(); err = e; return finish(); }
+      if (q && q.daily) { daily = true; if (nextModel('limite du jour')) return next(); err = e; return finish(); }
       // limite par minute, ou service surchargé : on attend puis on reprend tout seul (2 fois au plus pour un même passage)
       if ((q || e.status === 503 || e.status === 529) && retries < 2) { retries++; return waitThen((q && q.wait) || (e.status === 429 ? 60 : 20), next); }
-      if (e.status === 429) daily = true; // toujours refusé après avoir attendu : c'est la limite du jour
+      if (e.status === 429) { daily = true; if (nextModel('limite du jour')) return next(); } // toujours refusé après avoir attendu
       err = e; finish();
     });
   }
@@ -944,11 +964,13 @@ function recVoices() {
     if (!REC.busy) return; REC.busy = false; REC.wait = 0;
     if (!E || E.story !== s) return;
     var left = REC.total - REC.done;
-    if (daily) {
+    if (daily && left) {
       REC.note = '⚠️ Limite du jour de Gemini atteinte : il reste ' + left + ' passage' + (left > 1 ? 's' : '') + ' à enregistrer. Touchez « Compléter » demain.';
-      showAlert('⚠️ Limite journalière de Gemini atteinte\n\n' + REC.done + ' passage' + (REC.done > 1 ? 's' : '') + ' enregistré' + (REC.done > 1 ? 's' : '') + ' sur ' + REC.total + '. Il en reste ' + left + '.\n\nCeux qui sont faits sont gardés. Revenez demain dans cette histoire et touchez « 🎙️ Compléter » : seuls les passages manquants seront demandés. En attendant, ils sont lus avec la voix de la tablette.');
+      showAlert('⚠️ Limite journalière de Gemini atteinte\n\n' + REC.done + ' passage' + (REC.done > 1 ? 's' : '') + ' enregistré' + (REC.done > 1 ? 's' : '') + ' sur ' + REC.total + '. Il en reste ' + left + '.\n\n' +
+        (tried.length > 1 ? 'Modèles essayés : ' + tried.join(', ') + '.\n\n' : (S.settings.ttsFallback === false ? 'Astuce : dans Réglages → Voix expressive, cochez le relais automatique pour essayer les autres modèles.\n\n' : '')) +
+        'Ceux qui sont faits sont gardés. Les limites se remettent à zéro vers 9 h (heure de Paris). Revenez demain dans cette histoire et touchez « 🎙️ Compléter » : seuls les passages manquants seront demandés. En attendant, ils sont lus avec la voix de la tablette.');
     } else if (err) {
-      var msg = err.status === 404 ? 'Modèle de voix introuvable (« ' + S.settings.ttsModel + ' »). Vérifiez son nom dans Réglages → Voix expressive.' : (err.message || String(err));
+      var msg = err.status === 404 ? 'Aucun modèle de voix disponible (' + tried.join(', ') + '). Vérifiez Réglages → Voix expressive.' : (err.message || String(err));
       REC.note = '⚠️ Arrêt : ' + msg;
       showAlert('L\'enregistrement s\'est arrêté\n\n' + msg + '\n\n' + REC.done + ' passage' + (REC.done > 1 ? 's' : '') + ' enregistré' + (REC.done > 1 ? 's' : '') + ' sur ' + REC.total + ' (gardés).');
     } else if (REC.stop && left) {
@@ -1128,7 +1150,10 @@ function tabSettings() {
     '<label class="chk"><input type="checkbox" data-set="recBoth"' + (s.recBoth ? ' checked' : '') + '> Enregistrer les deux voix pour chaque histoire (féminine ou masculine tirée au sort à chaque écoute, mais 2 fois plus de demandes et de place)</label>' +
     '<div class="muted">Sinon, une seule voix est tirée au sort et enregistrée pour chaque histoire.</div>' +
     '<label class="f">Façon de raconter</label><textarea rows="2" data-set="ttsStyle">' + esc(s.ttsStyle || '') + '</textarea>' +
-    '<label class="f">Modèle de voix Gemini</label><input type="text" data-set="ttsModel" value="' + esc(s.ttsModel) + '" placeholder="gemini-3.8-flash-tts">' +
+    '<label class="f">Modèle de voix Gemini</label><select data-set="ttsModel">' +
+    TTS_MODELS.concat(TTS_MODELS.some(function (m) { return m[0] === s.ttsModel; }) ? [] : [[s.ttsModel, s.ttsModel]]).map(function (m) { return '<option value="' + esc(m[0]) + '"' + (m[0] === s.ttsModel ? ' selected' : '') + '>' + esc(m[1]) + '</option>'; }).join('') + '</select>' +
+    '<label class="chk"><input type="checkbox" data-set="ttsFallback"' + (s.ttsFallback !== false ? ' checked' : '') + '> Si la limite du jour est atteinte, continuer automatiquement avec les autres modèles (chacun a sa propre limite)</label>' +
+    '<div class="muted">Les limites gratuites changent selon le modèle et votre compte : consultez-les sur <b>aistudio.google.com/rate-limit</b>. Elles se remettent à zéro chaque jour vers 9 h (heure de Paris).</div>' +
     '<div class="muted">Avec l\'offre gratuite, le nombre de demandes par jour est limité (voir aistudio.google.com/rate-limit) : si la limite est atteinte, les passages déjà faits sont gardés et vous pourrez compléter le lendemain. Un passage de 3 minutes occupe environ 9 Mo.</div></div>' +
     '<div class="box" id="aiSettings"><div class="h3">✨ Création d\'histoires par l\'IA</div>' +
     (IN_CLAUDE ? '<div class="muted" style="margin-bottom:8px">Dans cette page Claude, les histoires sont écrites par Claude avec votre compte claude.ai : aucune clé n\'est nécessaire (une autorisation vous sera demandée la première fois). Les réglages ci-dessous servent à la version installée.</div>' : '') +
