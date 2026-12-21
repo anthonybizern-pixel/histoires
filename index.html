@@ -1,0 +1,1698 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#1d1b4b">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Ma Boîte à Histoires</title>
+<meta name="claude:search" content="Boîte à histoires audio pour enfants, façon conteuse : l'enfant touche de grandes images pour choisir un univers puis une histoire, fait ses choix (héros, lieu) au début, puis écoute l'histoire racontée en entier par une voix de synthèse ou un MP3. Un espace parents protégé permet de créer des histoires, de les faire écrire par l'IA et de régler la voix et le volume.">
+
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg1:#1d1b4b;--bg2:#3b2d7d;--ink:#2b2350;--accent:#ffcf4d;--ok:#4fcf8f;--danger:#ff6b81;--violet:#6c4dff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%}
+body{font-family:"Nunito","Varela Round","Trebuchet MS",Roboto,"Segoe UI",sans-serif;background:var(--bg1);color:#fff;overflow-x:hidden}
+.hidden{display:none!important}
+.sp{flex:1}
+/* ---------- Côté enfants ---------- */
+.kid{min-height:100vh;padding:20px 24px 40px;position:relative;-webkit-user-select:none;user-select:none;
+  background:radial-gradient(circle at 12% 18%,rgba(255,255,255,.9) 0 1.5px,transparent 2.5px),radial-gradient(circle at 78% 12%,rgba(255,255,255,.8) 0 1.5px,transparent 2.5px),radial-gradient(circle at 55% 30%,rgba(255,255,255,.6) 0 1px,transparent 2px),radial-gradient(circle at 90% 60%,rgba(255,255,255,.7) 0 1.5px,transparent 2.5px),radial-gradient(circle at 30% 75%,rgba(255,255,255,.6) 0 1px,transparent 2px),radial-gradient(circle at 8% 92%,rgba(255,255,255,.7) 0 1.5px,transparent 2.5px),linear-gradient(160deg,var(--bg1),var(--bg2));
+  background-attachment:fixed}
+.topbar{display:flex;align-items:center;margin-bottom:22px}
+.title{font-size:34px;font-weight:800;letter-spacing:.3px;flex:1;margin:0 14px;text-shadow:0 3px 0 rgba(0,0,0,.2)}
+.title.center{text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));grid-gap:24px}
+.grid.choices{grid-template-columns:repeat(auto-fit,minmax(200px,300px));justify-content:center}
+.card{border-radius:30px;overflow:hidden;background:#fff;color:var(--ink);box-shadow:0 8px 0 rgba(0,0,0,.22);transition:transform .12s;cursor:pointer;position:relative}
+.card:active{transform:scale(.95)}
+.card.sel{box-shadow:0 0 0 7px var(--accent),0 8px 0 rgba(0,0,0,.22);transform:scale(1.04)}
+.art{position:relative;width:100%;padding-top:82%;background-size:cover;background-position:center}
+.emo{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;font-size:92px;line-height:1}
+.card .lbl{padding:12px 12px 16px;font-size:22px;font-weight:800;text-align:center;line-height:1.15}
+.rbtn{width:70px;height:70px;border-radius:50%;border:none;background:rgba(255,255,255,.16);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none;padding:0}
+.rbtn:active{transform:scale(.92)}
+.rbtn svg{width:36px;height:36px;fill:currentColor}
+.rbtn.ghost{width:48px;height:48px;background:rgba(255,255,255,.08);opacity:.55}
+.rbtn.ghost svg{width:24px;height:24px}
+.empty{text-align:center;font-size:26px;margin-top:18vh;line-height:1.5;opacity:.9}
+.empty .big{font-size:90px}
+/* lecteur */
+.player{display:flex;flex-direction:column;align-items:center;justify-content:center}
+.player .back{position:absolute;top:20px;left:20px}
+.big-art{width:56vmin;height:56vmin;border-radius:40px;background-size:cover;background-position:center;position:relative;box-shadow:0 10px 0 rgba(0,0,0,.25);flex:none}
+.big-art .emo{font-size:30vmin}
+.big-art.on{animation:bob 3s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-10px) rotate(-1deg)}}
+.pside{display:flex;flex-direction:column;align-items:center;margin-top:24px}
+.ptitle{font-size:32px;font-weight:800;text-align:center;max-width:80vw;text-shadow:0 3px 0 rgba(0,0,0,.2)}
+.psub{font-size:19px;font-weight:700;color:var(--accent);margin-top:8px;text-align:center}
+.progress{width:60vmin;height:14px;border-radius:7px;background:rgba(255,255,255,.2);overflow:hidden;margin-top:20px}
+.progress i{display:block;height:100%;width:0;background:var(--accent);border-radius:7px;transition:width .4s}
+.ctrls{display:flex;align-items:center;margin-top:26px}
+.ctrls .rbtn{margin:0 16px}
+.rbtn.play{width:124px;height:124px;background:var(--accent);color:var(--ink);box-shadow:0 7px 0 rgba(0,0,0,.25)}
+.rbtn.play svg{width:62px;height:62px}
+@media (orientation:landscape){
+  .player{flex-direction:row}
+  .big-art{width:62vh;height:62vh}
+  .big-art .emo{font-size:34vh}
+  .pside{margin:0 0 0 6vw}
+  .progress{width:36vw}
+}
+.confirm{text-align:center;margin-top:30px}
+.btn-go{font-family:inherit;font-size:30px;font-weight:800;border:none;border-radius:40px;padding:18px 46px;background:var(--ok);color:#fff;box-shadow:0 7px 0 rgba(0,0,0,.25);cursor:pointer}
+.btn-go:active{transform:scale(.95)}
+.endbox{text-align:center;padding-top:10vh}
+.endbox .big{font-size:120px;animation:bob 2.5s ease-in-out infinite}
+.endbox h1{font-size:54px;margin:10px 0 40px}
+.endbox .btn-go{margin:10px;font-size:26px}
+.btn-go.alt{background:#8b7dff}
+.dim{position:fixed;top:0;left:0;right:0;bottom:0;background:#000;opacity:.93;z-index:50;display:flex;align-items:flex-end;justify-content:center;color:#555;font-size:16px;padding-bottom:30px}
+.sleep{display:flex;flex-direction:column;align-items:center;justify-content:center;background:#07061a!important}
+.sleep .big{font-size:140px;opacity:.85}
+.sleep h1{color:#b6b0e8;font-size:44px;margin:12px 0}
+.sleep .rbtn{position:absolute;bottom:20px;right:20px}
+/* verrou parents */
+.gate{display:flex;flex-direction:column;align-items:center;justify-content:center}
+.gate .q{font-size:30px;font-weight:800;margin-bottom:14px}
+.gate .val{font-size:44px;min-width:200px;text-align:center;background:rgba(255,255,255,.12);border-radius:18px;padding:8px 0;margin-bottom:18px;min-height:68px}
+.keypad{display:grid;grid-template-columns:repeat(3,84px);grid-gap:12px}
+.keypad button{height:72px;border-radius:18px;border:none;font-size:30px;font-weight:800;background:rgba(255,255,255,.16);color:#fff;font-family:inherit}
+.keypad button.okk{background:var(--ok)}
+.gate .back{position:absolute;top:20px;left:20px}
+/* ---------- Espace parents ---------- */
+.parent{background:#f4f2ff;color:var(--ink);min-height:100vh}
+.p-head{position:-webkit-sticky;position:sticky;top:0;background:var(--ink);color:#fff;display:flex;align-items:center;padding:10px 14px;z-index:5;flex-wrap:wrap}
+.p-head b{font-size:18px;margin:0 8px}
+.tabs{display:flex;flex-wrap:wrap;background:#fff;border-bottom:2px solid #e6e1ff;padding:0 8px}
+.tabs button{border:none;background:none;font-family:inherit;font-size:16px;font-weight:700;padding:14px 14px;color:#7a70a8;border-bottom:3px solid transparent;cursor:pointer}
+.tabs button.on{color:var(--violet);border-bottom-color:var(--violet)}
+.p-body{max-width:920px;margin:0 auto;padding:16px}
+.box{background:#fff;border-radius:18px;padding:16px;margin-bottom:16px;box-shadow:0 2px 10px rgba(43,35,80,.08)}
+.h3{font-size:20px;font-weight:800}
+.muted{color:#7a70a8;font-size:14px}
+.btn{font-family:inherit;border:none;border-radius:12px;padding:10px 16px;font-size:16px;font-weight:700;background:#ece8ff;color:var(--ink);cursor:pointer;margin:3px}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--violet);color:#fff}
+.btn.danger{background:#ffe1e6;color:#c0233f}
+.btn.small{padding:7px 11px;font-size:14px}
+.btn.on{background:var(--violet);color:#fff}
+.p-head .btn{background:rgba(255,255,255,.15);color:#fff}
+.p-head .btn.primary{background:var(--accent);color:var(--ink)}
+.chips{margin-top:8px}
+.chip{border:none;background:#f1edff;border-radius:999px;padding:7px 13px;margin:3px;font-family:inherit;font-size:14px;font-weight:700;color:var(--ink);cursor:pointer}
+.chip:active{background:#ddd4ff}
+.stepn{display:inline-flex;width:30px;height:30px;border-radius:50%;background:var(--violet);color:#fff;align-items:center;justify-content:center;margin-right:8px;font-size:15px}
+.ai-label{font-size:17px!important;color:var(--ink)!important;display:flex!important;align-items:center}
+.ai-banner{background:#fff6d6;border:2px solid #ffe08a}
+.ai-err{background:#ffe9ec;border:2px solid #ffb3c0;color:#a3122e}
+.ai-busy{text-align:center;padding:40px 16px}
+.ai-busy .big{font-size:72px;display:inline-block;animation:spin 2.4s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.btn.big{font-size:20px;padding:16px 26px}
+input[type=text],input[type=password],textarea,select{width:100%;font-size:17px;padding:10px 12px;border:2px solid #ddd6ff;border-radius:12px;font-family:inherit;background:#fff;color:inherit}
+textarea{resize:vertical;line-height:1.4}
+input[type=range]{width:100%;max-width:420px}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--violet)}
+.row{display:flex;align-items:center;flex-wrap:wrap}
+.thumb{width:58px;height:58px;border-radius:14px;background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;font-size:32px;flex:none;margin-right:12px}
+.thumb.big{width:84px;height:84px;font-size:48px}
+.srow{display:flex;align-items:center;flex-wrap:wrap;padding:10px 0;border-top:1px solid #f0edff}
+.srow .info{flex:1;min-width:150px}
+.srow .t{font-weight:800;font-size:17px}
+.badge{display:inline-block;background:#fff1c7;color:#8a6400;border-radius:8px;padding:1px 7px;font-size:12px;font-weight:800;margin-left:6px}
+label.f{display:block;font-weight:800;margin:12px 0 5px;font-size:14px;color:#5a4f8a}
+label.chk{display:flex;align-items:center;margin:10px 0;font-size:16px}
+label.chk input{width:22px;height:22px;margin-right:10px;flex:none}
+.emojis{margin-top:8px}
+.emojis button{font-size:26px;background:none;border:2px solid transparent;border-radius:10px;padding:2px 4px;cursor:pointer;line-height:1.2}
+.emojis button.on{border-color:var(--violet);background:#ece8ff}
+.node{border-left:4px solid #c9bcff;padding-left:10px;margin:12px 0}
+.node-inner{background:#faf9ff;border:2px solid #ece8ff;border-radius:16px;padding:12px}
+.ntag{font-size:16px;color:var(--violet)}
+.children{margin-left:6px;margin-top:10px}
+.ctitle{margin:8px 0 4px;font-weight:700}
+.swatches button{width:42px;height:42px;border-radius:50%;border:3px solid #fff;margin:4px;box-shadow:0 0 0 2px #ddd;cursor:pointer}
+.swatches button.on{box-shadow:0 0 0 3px var(--violet)}
+.m-back{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(20,15,50,.6);z-index:40;overflow-y:auto;padding:20px 12px}
+.m-box{background:#fff;color:var(--ink);border-radius:20px;padding:18px;max-width:560px;margin:0 auto}
+.help h4{margin:16px 0 4px;font-size:17px}
+.help p,.help li{line-height:1.5;margin:4px 0}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 20px;border-radius:14px;font-size:16px;z-index:100;box-shadow:0 6px 20px rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:opacity .25s;max-width:90vw;text-align:center}
+#toast.show{opacity:1}
+.err{padding:30px;font-size:18px;line-height:1.5;max-width:700px;margin:0 auto}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="modal" class="hidden"></div>
+<div id="toast"></div>
+<script>
+(function () {
+'use strict';
+
+/* =============== Utilitaires =============== */
+var app = document.getElementById('app');
+var modalEl = document.getElementById('modal');
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
+var toastT;
+function toast(msg, ms) { var t = document.getElementById('toast'); t.textContent = msg; t.className = 'show'; clearTimeout(toastT); toastT = setTimeout(function () { t.className = ''; }, ms || 2500); }
+function fmtSize(b) { return b > 1048576 ? (b / 1048576).toFixed(1) + ' Mo' : Math.max(1, Math.round(b / 1024)) + ' Ko'; }
+function readAB(blob) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; r.readAsArrayBuffer(blob); }); }
+function readText(blob) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; r.readAsText(blob); }); }
+function readDataURL(blob) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; r.readAsDataURL(blob); }); }
+function pickFiles(accept, multiple) {
+  return new Promise(function (res) {
+    var inp = document.createElement('input');
+    inp.type = 'file'; if (accept) inp.accept = accept; inp.multiple = !!multiple; inp.style.display = 'none';
+    document.body.appendChild(inp);
+    inp.onchange = function () { var f = Array.prototype.slice.call(inp.files); document.body.removeChild(inp); res(f); };
+    inp.click();
+  });
+}
+function resizeImage(file, max) {
+  return readDataURL(file).then(function (url) {
+    return new Promise(function (res, rej) {
+      var img = new Image();
+      img.onload = function () {
+        var s = Math.min(1, max / Math.max(img.width, img.height));
+        var c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        res(c.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = function () { rej(new Error('image illisible')); };
+      img.src = url;
+    });
+  });
+}
+// Fenêtre de confirmation intégrée (les confirm() natifs sont bloqués dans certaines vues).
+function askConfirm(msg, okLabel) {
+  return new Promise(function (res) {
+    var d = document.createElement('div'); d.className = 'm-back'; d.style.zIndex = 70;
+    d.innerHTML = '<div class="m-box"><p style="font-size:17px;line-height:1.45;margin:4px 0 16px"></p><div class="row"><span class="sp"></span><button class="btn" data-c="0">Annuler</button><button class="btn primary" data-c="1"></button></div></div>';
+    d.querySelector('p').textContent = msg;
+    d.querySelector('[data-c="1"]').textContent = okLabel || 'Confirmer';
+    d.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-c]');
+      if (!b && e.target !== d) return;
+      e.stopPropagation(); document.body.removeChild(d); res(!!b && b.getAttribute('data-c') === '1');
+    });
+    document.body.appendChild(d);
+  });
+}
+// Dans une page Claude (claude.ai), certaines fonctions passent par la plateforme.
+var IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
+var CL = { sample: null, downloads: null, tts: null };
+if (IN_CLAUDE) {
+  try {
+    window.claude.use('tts').then(function (t) {
+      CL.tts = t; if (!t) return;
+      try { t.onLine(function (e) { if (P.mode === 'tts' && P.tts.lines) setProgress(e.line / P.tts.lines); }); } catch (e) {}
+    }, function () {});
+    window.claude.use('sample').then(function (s) { CL.sample = s; }, function () {});
+    window.claude.use('downloads').then(function (d) { CL.downloads = d; }, function () {});
+  } catch (e) {}
+}
+function b64ToBlob(dataUrl, type) {
+  var b64 = String(dataUrl).split(',')[1] || '', bin = atob(b64), u = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Blob([u], { type: type || '' });
+}
+function blobToDataURL(blob) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; r.readAsDataURL(blob); }); }
+function download(blob, name) {
+  if (IN_CLAUDE) {
+    var dl = CL.downloads;
+    if (!dl) { toast('Le téléchargement n\'est pas disponible ici.', 5000); return; }
+    dl.save({ filename: name, data: blob }).then(function () { toast('Fichier « ' + name + ' » enregistré ✔', 5000); }, function (e) {
+      if (e && e.code === 'declined') return;
+      toast(e && e.code === 'host_unavailable' ? 'Cette appli Claude ne peut pas enregistrer de fichier : ouvrez la page dans un navigateur.' : 'Enregistrement impossible.', 6000);
+    });
+    return;
+  }
+  var a = document.createElement('a'); var u = URL.createObjectURL(blob);
+  a.href = u; a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(u); }, 4000);
+}
+
+var ICON = {
+  back: '<svg viewBox="0 0 24 24"><path d="M15.4 4.6 8 12l7.4 7.4 1.6-1.6L11.2 12 17 6.2z"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M7 5h3.6v14H7zm6.4 0H17v14h-3.6z"/></svg>',
+  replay: '<svg viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>',
+  moon: '<svg viewBox="0 0 24 24"><path d="M14.5 3a8.5 8.5 0 1 0 6.4 14.1A7 7 0 0 1 14.5 3z"/></svg>',
+  home: '<svg viewBox="0 0 24 24"><path d="M12 4 3 11.5h2.5V20h5v-5h3v5h5v-8.5H21z"/></svg>',
+  gear: '<svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3.3h-4L10.7 6a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7 7 0 0 0 1.7 1l.3 2.6h4l.3-2.6a7 7 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>'
+};
+var COLORS = ['#FF8FA3', '#FFB86B', '#FFE066', '#7BD389', '#6EC6FF', '#B39DFF', '#F78FD6', '#5FD4C4'];
+var EMOJIS = ['📖', '⭐', '🌙', '☀️', '🌈', '🦊', '🐻', '🐰', '🐱', '🐶', '🦁', '🐘', '🐢', '🐸', '🦉', '🐿️', '🦋', '🐳', '🦄', '🐉', '🧚', '👸', '🤴', '🧙', '🦸', '🏴‍☠️', '🤖', '👽', '🏰', '🚀', '🚂', '🌲', '🌊', '🏝️', '🍄', '🎈', '🎵', '🍰', '❄️', '🎄'];
+
+/* =============== Base de données (IndexedDB) =============== */
+var db;
+function openDB() {
+  return new Promise(function (res, rej) {
+    var r;
+    try { r = indexedDB.open('boite-histoires', 1); } catch (e) { rej(e); return; }
+    r.onupgradeneeded = function () { var d = r.result; ['folders', 'stories', 'blobs', 'settings'].forEach(function (n) { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n); }); };
+    r.onsuccess = function () { db = r.result; res(db); };
+    r.onerror = function () { rej(r.error); };
+  });
+}
+function tx(store, mode, fn) {
+  return new Promise(function (res, rej) {
+    var t = db.transaction(store, mode); var out; var r = fn(t.objectStore(store));
+    if (r) r.onsuccess = function () { out = r.result; };
+    t.oncomplete = function () { res(out); };
+    t.onerror = function () { rej(t.error); }; t.onabort = function () { rej(t.error); };
+  });
+}
+function dbGet(s, k) { return tx(s, 'readonly', function (st) { return st.get(k); }); }
+function dbPut(s, k, v) { return tx(s, 'readwrite', function (st) { return st.put(v, k); }); }
+function dbDel(s, k) { return tx(s, 'readwrite', function (st) { return st.delete(k); }); }
+function dbClear(s) { return tx(s, 'readwrite', function (st) { return st.clear(); }); }
+function dbAll(s) {
+  return new Promise(function (res, rej) {
+    var out = []; var t = db.transaction(s, 'readonly'); var c = t.objectStore(s).openCursor();
+    c.onsuccess = function () { var cur = c.result; if (cur) { out.push({ key: cur.key, value: cur.value }); cur.continue(); } };
+    t.oncomplete = function () { res(out); }; t.onerror = function () { rej(t.error); };
+  });
+}
+// Les vieux Chrome ne savent pas stocker un Blob : on se rabat sur un ArrayBuffer.
+function putBlob(key, blob) {
+  return dbPut('blobs', key, blob).catch(function () {
+    return readAB(blob).then(function (ab) { return dbPut('blobs', key, { type: blob.type, buf: ab }); });
+  });
+}
+function asBlob(v) { if (!v) return null; if (v instanceof Blob) return v; if (v.buf) return new Blob([v.buf], { type: v.type || '' }); return null; }
+function getBlob(key) { return dbGet('blobs', key).then(asBlob); }
+
+/* =============== Données =============== */
+var DEFAULTS = { maxVolume: 0.8, sleepMin: 0, voiceURI: '', rate: 0.95, pitch: 1.05, fullscreen: true, speakChoices: true, announceTitles: false, seeded: false, aiProvider: 'gemini', geminiKey: '', geminiModel: 'gemini-3.8-flash', aiKey: '', kidsAge: '5', kidsNames: '', voiceMode: 'random', voiceF: '', voiceM: '', pron: 'pokeball = pokéball\npokemon = pokémon', ctVoiceF: 'airy', ctVoiceM: 'buttery', bgOn: true, bgVolume: 0.3 };
+var S = { folders: [], stories: [], settings: clone(DEFAULTS) };
+function sortAll() { S.folders.sort(function (a, b) { return a.order - b.order; }); S.stories.sort(function (a, b) { return a.order - b.order; }); }
+function loadAll() {
+  return dbAll('folders').then(function (f) {
+    S.folders = f.map(function (x) { return x.value; });
+    return dbAll('stories');
+  }).then(function (st) {
+    S.stories = st.map(function (x) { return x.value; });
+    return dbGet('settings', 'main');
+  }).then(function (se) { S.settings = Object.assign({}, DEFAULTS, se || {}); sortAll(); });
+}
+function saveSettings() { return dbPut('settings', 'main', S.settings); }
+function storiesOf(fid) { return S.stories.filter(function (s) { return s.folderId === fid; }); }
+function folderOf(fid) { return S.folders.filter(function (f) { return f.id === fid; })[0]; }
+function storyById(id) { return S.stories.filter(function (s) { return s.id === id; })[0]; }
+function folderColor(fid) { var f = folderOf(fid); return f ? f.color : '#B39DFF'; }
+function newNode(id) { return { id: id, title: '', art: { emoji: '⭐' }, mode: 'tts', text: '', audioKey: null, audioName: '', children: [] }; }
+function blobKeysOf(story) { var k = []; Object.keys(story.nodes).forEach(function (id) { var n = story.nodes[id]; if (n.audioKey) k.push(n.audioKey); }); return k; }
+
+function seed() {
+  var fid = uid();
+  var f = { id: fid, name: 'Exemples', art: { emoji: '🦊' }, color: '#FFB86B', order: 0 };
+  // Histoire à choix : 2 questions au début (héros, puis lieu), puis 4 histoires complètes.
+  var nodes = {};
+  function q(title, emoji, question, kids) { var id = uid(); nodes[id] = Object.assign(newNode(id), { title: title, art: { emoji: emoji || '⭐' }, text: question, children: kids }); return id; }
+  function st(title, emoji, text) { var id = uid(); nodes[id] = Object.assign(newNode(id), { title: title, art: { emoji: emoji }, text: text }); return id; }
+  var heroes = [['Plume la renarde', '🦊', 'Plume, la petite renarde rousse'], ['Bruno l\'ourson', '🐻', 'Bruno, le petit ourson tout doux']];
+  var stories = {
+    'La forêt': function (h) { return 'Il était une fois ' + h + ', qui avait très envie de partir à l\'aventure. Un beau matin, le voilà qui trotte dans la grande forêt. Les feuilles chantent doucement dans le vent, et les oiseaux sifflent un petit air joyeux. Au pied d\'un grand chêne, un vieux hibou cligne des yeux. « Veux-tu voir le monde d\'en haut ? » demande-t-il. Il l\'emmène tout en haut de l\'arbre. De là-haut, on voit les collines, la rivière et même la maison ! Le soir venu, notre petit aventurier rentre chez lui avec des étoiles plein les yeux, et s\'endort en rêvant de la forêt. Fin.'; },
+    'La mer': function (h) { return 'Il était une fois ' + h + ', qui avait très envie de partir à l\'aventure. Un beau matin, le voilà qui arrive sur une plage toute dorée. Les vagues font chhh, chhh, et le soleil brille. Une petite tortue sort la tête de l\'eau et fait coucou. « Viens jouer avec moi ! » Ensemble, ils construisent le plus beau château de sable du monde, avec des coquillages pour fenêtres. Quand le soleil se couche, tout rose et tout orange, notre petit aventurier rentre à la maison, heureux, et s\'endort en écoutant le bruit de la mer. Fin.'; }
+  };
+  var r = q('', '', 'Qui sera le héros de l\'histoire ?', heroes.map(function (h) {
+    return q(h[0], h[1], 'Où va-t-on partir à l\'aventure ?', [st('La forêt', '🌲', stories['La forêt'](h[2])), st('La mer', '🌊', stories['La mer'](h[2]))]);
+  }));
+  nodes[r].title = '';
+  var s1 = { id: uid(), folderId: fid, title: 'Le grand voyage', art: { emoji: '🧭' }, order: 0, rootId: r, nodes: nodes };
+  var r2 = uid(); var n2 = {};
+  n2[r2] = Object.assign(newNode(r2), { text: "C'est l'heure de dormir. Dehors, la lune s'est allumée, et les étoiles clignent des yeux une à une. Le petit vent dit bonne nuit aux arbres. Les arbres disent bonne nuit aux oiseaux. Et toi, ferme doucement les yeux. Bonne nuit, ma princesse. Fais de beaux rêves." });
+  var s2 = { id: uid(), folderId: fid, title: 'Bonne nuit les étoiles', art: { emoji: '🌙' }, order: 1, rootId: r2, nodes: n2 };
+  S.settings.seeded = true;
+  return Promise.all([dbPut('folders', fid, f), dbPut('stories', s1.id, s1), dbPut('stories', s2.id, s2), saveSettings()]).then(loadAll);
+}
+
+/* =============== Rendu des images =============== */
+function artStyle(art, color) { return art && art.img ? "background-image:url('" + art.img + "')" : 'background-color:' + (color || '#ece8ff'); }
+function artInner(art) { return art && art.img ? '' : '<span class="emo">' + esc((art && art.emoji) || '📖') + '</span>'; }
+function thumbInner(art) { return art && art.img ? '' : esc((art && art.emoji) || '📖'); }
+function card(action, id, key, art, color, label) {
+  return '<div class="card" data-a="' + action + '" data-id="' + id + '" data-key="' + key + '"><div class="art" style="' + artStyle(art, color) + '">' + artInner(art) + '</div><div class="lbl">' + esc(label) + '</div></div>';
+}
+
+/* =============== Navigation =============== */
+var screen = { name: 'home' };
+function go(name, params) { screen = Object.assign({ name: name }, params || {}); kidSel = null; render(); window.scrollTo(0, 0); }
+function render() {
+  var r = { home: renderHome, folder: renderFolder, player: renderPlayer, choices: renderChoices, end: renderEnd, sleep: renderSleep, gate: renderGate, parent: renderParent, editor: renderEditor, ai: renderAI }[screen.name];
+  r();
+}
+function isKidScreen() { return ['home', 'folder', 'player', 'choices', 'end'].indexOf(screen.name) >= 0; }
+try { history.pushState({ b: 1 }, ''); } catch (e) {}
+window.addEventListener('popstate', function () { try { history.pushState({ b: 1 }, ''); } catch (e) {} goBack(); });
+function goBack() {
+  if (M) { M = null; renderModal(); return; }
+  switch (screen.name) {
+    case 'player': case 'choices': case 'end': stopAll(); go('folder', { fid: P.story.folderId }); break;
+    case 'folder': go('home'); break;
+    case 'gate': go(screen.target === 'unsleep' ? 'sleep' : 'home'); break;
+    case 'parent': go('home'); break;
+    case 'editor': leaveEditor(); break;
+    case 'ai': if (!AI.busy) go('parent', { tab: 'stories' }); break;
+  }
+}
+
+/* =============== Écrans enfants =============== */
+var kidSel = null;
+function kidTap(key, title, enabled, doIt) {
+  if (enabled && kidSel !== key) {
+    kidSel = key;
+    Array.prototype.forEach.call(document.querySelectorAll('.card'), function (c) { c.classList.toggle('sel', c.getAttribute('data-key') === key); });
+    speakShort(title);
+    return;
+  }
+  kidSel = null; doIt();
+}
+
+function renderHome() {
+  var folders = S.folders.filter(function (f) { return storiesOf(f.id).length; });
+  app.innerHTML = '<div class="kid"><div class="topbar"><div class="title" style="margin-left:0">✨ Mes histoires</div><button class="rbtn ghost" data-a="gate" aria-label="Espace parents">' + ICON.gear + '</button></div>' +
+    (folders.length ? '<div class="grid">' + folders.map(function (f) { return card('openFolder', f.id, 'f' + f.id, f.art, f.color, f.name); }).join('') + '</div>'
+      : '<div class="empty"><div class="big">📚</div>Pas encore d\'histoires…<br>Demande à papa ou maman d\'en ajouter !</div>') + '</div>';
+}
+function renderFolder() {
+  var f = folderOf(screen.fid); if (!f) { go('home'); return; }
+  var st = storiesOf(f.id);
+  app.innerHTML = '<div class="kid"><div class="topbar"><button class="rbtn" data-a="kidHome">' + ICON.back + '</button><div class="title">' + esc(f.name) + '</div></div><div class="grid">' +
+    st.map(function (s) { return card('openStory', s.id, 's' + s.id, s.art, f.color, s.title || 'Sans titre'); }).join('') + '</div></div>';
+}
+
+/* ----- Lecteur ----- */
+var audio = new Audio(); audio.preload = 'auto';
+var P = { story: null, nodeId: null, url: null, mode: null, playing: false, tts: { chunks: [], i: 0, token: 0 }, sel: null, path: [], sleepTimer: null, sleepPending: false, sleepActive: false, wake: null };
+
+// Fonctionnement : les passages qui ont des choix sont des QUESTIONS posées au début ;
+// l'enfant fait tous ses choix, puis l'histoire choisie (un passage sans choix) est racontée en entier.
+function startStory(sid) {
+  if (P.sleepPending) { sleepNow(); return; }
+  P.story = storyById(sid); if (!P.story) return;
+  P.path = [];
+  // Voix tirée au sort pour toute l'histoire : féminine ou masculine
+  P.gender = S.settings.voiceMode === 'random' ? (Math.random() < 0.5 ? 'f' : 'm') : null;
+  P.vpick = Math.floor(Math.random() * 1000);
+  bgCtx(); // débloque le son d'ambiance pendant le toucher de l'enfant
+  startSleepTimer(); keepAwake(true);
+  goNode(P.story.rootId);
+}
+function goNode(nid) {
+  var n = P.story.nodes[nid]; if (!n) return;
+  if (n.children && n.children.length) askQuestion(nid); else playNode(nid);
+}
+function askQuestion(nid) {
+  stopAll();
+  if (P.sleepPending) { sleepNow(); return; }
+  P.nodeId = nid; P.sel = null;
+  screen = { name: 'choices' }; renderChoices();
+  playQuestion();
+}
+function choiceNames() {
+  var n = P.story.nodes[P.nodeId];
+  return n.children.map(function (c) { return P.story.nodes[c].title; }).filter(Boolean);
+}
+function announceChoices(prefix) {
+  var names = choiceNames(); var txt = prefix || '';
+  if (S.settings.speakChoices && names.length) txt += (txt ? ' ' : '') + names.join(', ou, ') + ' ?';
+  if (txt.trim()) speakQueue(txt);
+}
+function playQuestion() {
+  var nid = P.nodeId, n = P.story.nodes[nid];
+  if (n.mode === 'mp3' && n.audioKey) {
+    P.mode = 'question';
+    getBlob(n.audioKey).then(function (b) {
+      if (P.nodeId !== nid || P.mode !== 'question') return;
+      if (!b) { P.mode = null; announceChoices(''); return; }
+      P.url = URL.createObjectURL(b); audio.src = P.url; audio.volume = S.settings.maxVolume;
+      var p = audio.play(); if (p && p.catch) p.catch(function () { P.mode = null; });
+    });
+  } else {
+    announceChoices(n.mode === 'tts' && n.text && n.text.trim() ? n.text.trim() : 'Que choisis-tu ?');
+  }
+}
+function chooseOption(id) {
+  var c = P.story.nodes[id]; if (!c) return;
+  if (c.title) P.path.push(c.title);
+  goNode(id);
+}
+function speakQueue(text) {
+  if (useCT()) { ctSay(text, P.gender); return; }
+  if (!window.speechSynthesis) { noVoice(); return; }
+  shortTok++; speechSynthesis.cancel();
+  setTimeout(function () { chunkText(text).forEach(function (c) { speechSynthesis.speak(makeUtter(c, P.gender)); }); }, 60);
+}
+function playNode(nid) {
+  stopAll();
+  P.nodeId = nid; P.sel = null;
+  var n = P.story.nodes[nid];
+  screen = { name: 'player' }; renderPlayer();
+  storyBg(nid);
+  if (n.mode === 'mp3' && n.audioKey) {
+    P.mode = 'mp3';
+    getBlob(n.audioKey).then(function (b) {
+      if (P.nodeId !== nid || P.mode !== 'mp3') return;
+      if (!b) { nodeDone(); return; }
+      P.url = URL.createObjectURL(b);
+      audio.src = P.url; audio.volume = S.settings.maxVolume;
+      var p = audio.play(); setPlaying(true);
+      if (p && p.catch) p.catch(function () { setPlaying(false); });
+    });
+  } else if (n.mode === 'tts' && n.text && n.text.trim() && (useCT() || window.speechSynthesis)) {
+    P.mode = 'tts'; P.tts.chunks = chunkText(n.text); P.tts.i = 0;
+    speakChunks(); setPlaying(true);
+  } else {
+    if (n.mode === 'tts' && n.text && n.text.trim()) noVoice();
+    setTimeout(nodeDone, 600);
+  }
+}
+function stopAll() {
+  try { audio.pause(); } catch (e) {}
+  audio.removeAttribute('src'); try { audio.load(); } catch (e) {}
+  if (P.url) { URL.revokeObjectURL(P.url); P.url = null; }
+  P.tts.token++; if (window.speechSynthesis) speechSynthesis.cancel();
+  ctStop(); bgStop(0.4);
+  P.mode = null; P.playing = false;
+}
+function setPlaying(v) {
+  P.playing = v; bgPause(!v);
+  var b = document.getElementById('playBtn'); if (b) b.innerHTML = v ? ICON.pause : ICON.play;
+  var a = document.querySelector('.big-art'); if (a) a.classList.toggle('on', v);
+}
+function togglePlay() {
+  if (P.mode === 'mp3') {
+    if (audio.paused) { var p = audio.play(); if (p && p.catch) p.catch(function () {}); setPlaying(true); }
+    else { audio.pause(); setPlaying(false); }
+  } else if (P.mode === 'tts' && useCT() && P.tts.ct) {
+    var t = CL.tts;
+    if (P.playing) { t.pause().catch(function () {}); setPlaying(false); }
+    else { t.resume().catch(function () {}); setPlaying(true); }
+  } else if (P.mode === 'tts') {
+    if (P.playing) { P.tts.token++; if (window.speechSynthesis) speechSynthesis.cancel(); setPlaying(false); }
+    else { speakChunks(); setPlaying(true); }
+  } else if (P.nodeId) { playNode(P.nodeId); }
+}
+function nodeDone() {
+  var n = P.story && P.story.nodes[P.nodeId]; if (!n) return;
+  P.mode = null; P.playing = false; bgStop(3); // l'ambiance s'éteint doucement
+  if (P.sleepPending) { sleepNow(); return; }
+  keepAwake(false); screen = { name: 'end' }; renderEnd();
+}
+audio.addEventListener('ended', function () {
+  if (P.mode === 'mp3') nodeDone();
+  else if (P.mode === 'question') { P.mode = null; announceChoices(''); }
+});
+audio.addEventListener('timeupdate', function () { if (P.mode === 'mp3' && audio.duration) setProgress(audio.currentTime / audio.duration); });
+function setProgress(r) { var el = document.getElementById('prog'); if (el) el.style.width = Math.round(Math.min(1, r) * 100) + '%'; }
+
+function renderPlayer() {
+  var s = P.story, n = s.nodes[P.nodeId];
+  var art = n.art && n.art.img ? n.art : s.art;
+  app.innerHTML = '<div class="kid player"><button class="rbtn back" data-a="kidBack">' + ICON.back + '</button>' +
+    '<div class="big-art" style="' + artStyle(art, folderColor(s.folderId)) + '">' + artInner(art) + '</div>' +
+    '<div class="pside"><div class="ptitle">' + esc(s.title || '') + '</div>' +
+    (P.path.length ? '<div class="psub">' + P.path.map(esc).join(' · ') + '</div>' : '') +
+    '<div class="progress"><i id="prog"></i></div>' +
+    '<div class="ctrls"><button class="rbtn" data-a="replay" aria-label="Recommencer">' + ICON.replay + '</button>' +
+    '<button class="rbtn play" id="playBtn" data-a="toggle">' + (P.playing ? ICON.pause : ICON.play) + '</button>' +
+    '<button class="rbtn" data-a="dim" aria-label="Éteindre l\'écran">' + ICON.moon + '</button></div></div></div>';
+}
+function renderChoices() {
+  var s = P.story, n = s.nodes[P.nodeId];
+  var q = n.mode === 'tts' && n.text && n.text.trim().length <= 70 ? n.text.trim() : 'Que choisis-tu ?';
+  app.innerHTML = '<div class="kid"><div class="topbar"><button class="rbtn" data-a="kidBack">' + ICON.back + '</button><div class="title center">' + esc(q) + '</div><button class="rbtn" data-a="replay" aria-label="Réécouter">' + ICON.replay + '</button></div>' +
+    (P.path.length ? '<div class="psub" style="text-align:center;margin:-8px 0 18px">' + P.path.map(esc).join(' · ') + '</div>' : '') +
+    '<div class="grid choices">' + n.children.map(function (cid, i) { var c = s.nodes[cid]; return card('choice', cid, 'c' + cid, c.art, COLORS[(i * 3 + 4) % COLORS.length], c.title || ('Choix ' + (i + 1))); }).join('') + '</div>' +
+    '<div class="confirm' + (P.sel ? '' : ' hidden') + '" id="goBox"><button class="btn-go" data-a="choiceGo">✓ C\'est parti !</button></div></div>';
+  if (P.sel) { var el = document.querySelector('[data-key="c' + P.sel + '"]'); if (el) el.classList.add('sel'); }
+}
+function renderEnd() {
+  app.innerHTML = '<div class="kid"><div class="endbox"><div class="big">🌟</div><h1>Fin !</h1>' +
+    '<button class="btn-go" data-a="again">⟲ Encore !</button><button class="btn-go alt" data-a="kidBack">📚 Autres histoires</button></div></div>';
+}
+function renderSleep() {
+  app.innerHTML = '<div class="kid sleep"><div class="big">🌙</div><h1>Bonne nuit…</h1><button class="rbtn ghost" data-a="unsleep">' + ICON.gear + '</button></div>';
+}
+
+/* ----- Synthèse vocale ----- */
+var voices = [];
+function loadVoices() { voices = window.speechSynthesis ? speechSynthesis.getVoices() : []; if (screen.name === 'parent' && screen.tab === 'settings') renderParent(); }
+if (window.speechSynthesis) { loadVoices(); if ('onvoiceschanged' in speechSynthesis) speechSynthesis.onvoiceschanged = loadVoices; }
+function frVoices() { return voices.filter(function (v) { return /^fr/i.test(v.lang); }); }
+/* Voix féminine ou masculine : les navigateurs ne donnent pas le genre d'une voix, on le devine d'après son nom. */
+var V_F = /female|femme|woman|am[eé]lie|audrey|aur[eé]lie|marie|julie|hortense|denise|[eé]lo[iï]se|vivienne|c[eé]line|l[eé]a\b|virginie|chantal|sylvie|brigitte|coralie|jacqueline|elsa|charline|ariane|mathilde|caroline|claire|alice|juliette|jos[eé]phine|yvette|google fran|smtf|-fra-|-frc-|fr-fr-language/i;
+var V_M = /\bmale|homme|\bman\b|thomas|\bpaul\b|henri|\bclaude\b|antoine|r[eé]my|nicolas|daniel|\bjean\b|guillaume|mathieu|j[eé]r[oô]me|alain|fabrice|yves|g[eé]rard|louis|maurice|bernard|jacques|s[eé]bastien|olivier|smtm|-frb-|-frd-/i;
+function voiceGender(v) { var s = v.name + ' ' + v.voiceURI; if (V_F.test(s)) return 'f'; if (V_M.test(s)) return 'm'; return ''; }
+function defaultVoice() {
+  var v = voices.filter(function (x) { return x.voiceURI === S.settings.voiceURI; })[0]; if (v) return v;
+  return voices.filter(function (x) { return /^fr[-_]FR/i.test(x.lang); })[0] || frVoices()[0] || null;
+}
+function genderVoices(g) {
+  var c = frVoices().filter(function (v) { return voiceGender(v) === g; });
+  var loc = c.filter(function (v) { return v.localService; }); if (loc.length) c = loc; // les voix locales marchent hors ligne
+  var ff = c.filter(function (v) { return /^fr[-_]FR/i.test(v.lang); }); return ff.length ? ff : c;
+}
+function pickVoice(g) { // renvoie { v: voix, pitch: hauteur }
+  var pitch = S.settings.pitch;
+  if (g && S.settings.voiceMode === 'random') {
+    var uri = g === 'f' ? S.settings.voiceF : S.settings.voiceM; // voix choisie et bloquée par le parent
+    var chosen = uri && voices.filter(function (x) { return x.voiceURI === uri; })[0];
+    if (chosen) return { v: chosen, pitch: pitch };
+    var c = genderVoices(g);
+    if (c.length) return { v: c[0], pitch: pitch };
+    var d = defaultVoice(), dg = (d && voiceGender(d)) || 'f'; // pas de voix du bon genre : on change la hauteur
+    return { v: d, pitch: dg === g ? pitch : (g === 'm' ? 0.72 : 1.3) };
+  }
+  return { v: defaultVoice(), pitch: pitch };
+}
+/* Dictionnaire de prononciation : « pokeball = pokéball » (une ligne par mot). Le texte affiché ne change pas. */
+var pronCache = { src: null, list: [] };
+function pronList() {
+  var src = S.settings.pron || '';
+  if (pronCache.src !== src) {
+    pronCache.src = src;
+    pronCache.list = src.split(/\n/).map(function (l) {
+      var m = l.match(/^\s*(.+?)\s*(?:=|→|->|:)\s*(.+?)\s*$/); if (!m) return null;
+      var w = m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return { re: new RegExp('(^|[^a-z0-9\u00e0-\u00ff])(' + w + ')(s?)(?![a-z0-9\u00e0-\u00ff])', 'gi'), to: m[2] };
+    }).filter(Boolean);
+  }
+  return pronCache.list;
+}
+function fixPron(text) {
+  pronList().forEach(function (p) { text = text.replace(p.re, function (all, before, word, s) { return before + p.to + s; }); });
+  return text;
+}
+function makeUtter(text, g) {
+  var u = new SpeechSynthesisUtterance(fixPron(text)), p = pickVoice(g), v = p.v;
+  if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'fr-FR';
+  u.rate = S.settings.rate; u.pitch = p.pitch; u.volume = S.settings.maxVolume;
+  return u;
+}
+function chunkText(t) {
+  var parts = t.replace(/\s+/g, ' ').match(/[^.!?…]+[.!?…]*["»”]?\s*/g) || [t];
+  var out = [], cur = '';
+  parts.forEach(function (p) { if (cur && (cur + p).length > 200) { out.push(cur); cur = p; } else cur += p; });
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+/* Voix de Claude (dans une page claude.ai, la synthèse du navigateur est souvent muette). */
+function useCT() { return !!(IN_CLAUDE && CL.tts); }
+function ctLines(chunks) { // regroupe les morceaux en paragraphes de 1 800 caractères au plus
+  var out = [], cur = '';
+  chunks.forEach(function (c) { if (cur && (cur + c).length > 1800) { out.push(cur); cur = c; } else cur += c; });
+  if (cur.trim()) out.push(cur);
+  return out.slice(0, 100).map(function (t) { return { text: fixPron(t.trim()) }; });
+}
+var CT_VOICES = [['airy', 'Airy (légère)'], ['glassy', 'Glassy (claire)'], ['buttery', 'Buttery (chaude)'], ['rounded', 'Rounded (ronde)']];
+function ctOpts(g) {
+  var o = { language: 'fr', rate: Math.max(0.7, Math.min(1.5, S.settings.rate || 1)) };
+  if (g === 'f') o.voice = S.settings.ctVoiceF; else if (g === 'm') o.voice = S.settings.ctVoiceM;
+  return o;
+}
+var ctWarned = false;
+function ctError(e) {
+  var c = e && e.code;
+  if (c === 'stopped') return;
+  if (c === 'not_granted') { if (!ctWarned) toast('La lecture à voix haute est désactivée pour cette page (menu Autorisations de la page).', 6000); ctWarned = true; return; }
+  if (c === 'no_gesture') { toast('Touchez ▶ pour lancer la voix.', 3500); return; }
+  if (c === 'rate_limited') { toast('Trop de lecture à voix haute pour le moment, réessayez un peu plus tard.', 5000); return; }
+  toast('La voix n\'a pas pu être lue, réessayez.', 4000);
+}
+function ctSay(text, g) { // phrase courte (question, nom d'un choix) : remplace ce qui est dit
+  if (!text) return Promise.resolve();
+  return CL.tts.speak(ctLines(chunkText(text)), ctOpts(g)).catch(function (e) { ctError(e); });
+}
+function ctStop() { if (useCT() && CL.tts.active()) CL.tts.stop().catch(function () {}); }
+function noVoice() {
+  if (ctWarned) return; ctWarned = true;
+  toast(IN_CLAUDE ? 'Aucune voix disponible dans cette vue. Ouvrez le lien dans Chrome sur le téléphone.' : 'Pas de voix de synthèse sur cet appareil (voir l\'onglet Aide).', 7000);
+}
+function speakChunks() {
+  if (useCT()) {
+    var ctok = ++P.tts.token, lines = ctLines(P.tts.chunks.slice(P.tts.i));
+    P.tts.lines = lines.length; P.tts.ct = true;
+    CL.tts.speak(lines, ctOpts(P.gender)).then(function () {
+      if (ctok !== P.tts.token || P.mode !== 'tts') return;
+      setProgress(1); nodeDone();
+    }, function (e) {
+      if (ctok !== P.tts.token) return;
+      setPlaying(false); P.tts.ct = false; ctError(e);
+    });
+    return;
+  }
+  var tok = ++P.tts.token; speechSynthesis.cancel();
+  function next() {
+    if (tok !== P.tts.token) return;
+    if (P.tts.i >= P.tts.chunks.length) { setProgress(1); nodeDone(); return; }
+    var u = makeUtter(P.tts.chunks[P.tts.i], P.gender);
+    u.onend = function () { if (tok !== P.tts.token) return; P.tts.i++; setProgress(P.tts.i / P.tts.chunks.length); next(); };
+    u.onerror = function (e) { if (tok !== P.tts.token) return; if (e && (e.error === 'interrupted' || e.error === 'canceled')) return; P.tts.i++; next(); };
+    speechSynthesis.speak(u);
+  }
+  setTimeout(next, 80);
+}
+var shortTok = 0;
+function speakShort(text) {
+  if (!text) return;
+  if (P.mode === 'tts') return; // ne coupe pas une histoire en cours
+  if (useCT()) { ctSay(text, P.gender); return; }
+  if (!window.speechSynthesis) return;
+  shortTok++; speechSynthesis.cancel();
+  setTimeout(function () { speechSynthesis.speak(makeUtter(text, P.gender)); }, 60);
+}
+
+/* ----- Ambiance sonore de fond : générée par le navigateur (Web Audio), aucun fichier, marche hors ligne ----- */
+var AMB_LIST = [['auto', '✨ Automatique (selon l\'histoire)'], ['none', '🔇 Aucune'], ['music', '🎵 Boîte à musique'], ['sea', '🌊 Vagues de la mer'], ['forest', '🌳 Forêt et oiseaux'], ['rain', '🌧️ Pluie douce'], ['night', '🌙 Nuit et grillons']];
+function ambRe(w) { return new RegExp('(^|[^a-z\u00e0-\u00ff])(' + w + ')(?![a-z\u00e0-\u00ff])', 'gi'); } // \b ne gère pas les accents
+var AMB_WORDS = {
+  sea: ambRe('mers?|oc[eé]ans?|plages?|vagues?|bateaux?|pirates?|[iî]les?|sous-marins?|poissons?|baleines?|dauphins?|sir[eè]nes?|port|sable|coquillages?'),
+  forest: ambRe('for[eê]ts?|bois|jungle|arbres?|clairi[eè]res?|cabanes?|[eé]cureuils?|renards?|feuilles?|champignons?|oiseaux?'),
+  rain: ambRe('pluie|pleut|orages?|nuages?|parapluies?|flaques?|gouttes?'),
+  night: ambRe('nuits?|[eé]toiles?|lune|dodo|dormir|sommeil|endort|hiboux?|chouettes?|lit|r[eê]ves?')
+};
+function storyAmbiance(s, nid) {
+  var a = s.ambiance || 'auto';
+  if (a !== 'auto') return a;
+  var n = s.nodes[nid];
+  if (n && n.mode === 'mp3') return 'none'; // un MP3 a souvent déjà sa propre musique
+  var txt = (s.title || '') + ' ' + Object.keys(s.nodes).map(function (k) { return (s.nodes[k].title || '') + ' ' + (s.nodes[k].text || ''); }).join(' ');
+  var best = 'music', score = 1;
+  Object.keys(AMB_WORDS).forEach(function (k) { var m = txt.match(AMB_WORDS[k]); var c = m ? m.length : 0; if (c > score) { score = c; best = k; } });
+  return best;
+}
+var BG = { ctx: null, master: null, nodes: [], timer: null, kind: null, next: 0, step: 0, idx: 2, buf: {} };
+function bgCtx() {
+  if (!BG.ctx) { var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; try { BG.ctx = new AC(); } catch (e) { return null; } }
+  if (BG.ctx.state === 'suspended' && BG.ctx.resume) BG.ctx.resume().catch(function () {});
+  return BG.ctx;
+}
+function bgNoise(brown) { // 4 s de bruit en boucle (blanc ou « brun », plus doux)
+  var ctx = BG.ctx, key = brown ? 'b' : 'w';
+  if (!BG.buf[key]) {
+    var len = ctx.sampleRate * 4, b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0), last = 0, i, f = 600;
+    for (i = 0; i < len; i++) { var w = Math.random() * 2 - 1; if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w * 0.5; }
+    for (i = 0; i < f; i++) { d[i] *= i / f; d[len - 1 - i] *= i / f; } // raccord sans clic
+    BG.buf[key] = b;
+  }
+  var s = ctx.createBufferSource(); s.buffer = BG.buf[key]; s.loop = true; s.start(); BG.nodes.push(s); return s;
+}
+function bgFilter(type, f, q) { var x = BG.ctx.createBiquadFilter(); x.type = type; x.frequency.value = f; if (q) x.Q.value = q; return x; }
+function bgGain(v) { var g = BG.ctx.createGain(); g.gain.value = v; return g; }
+function bgChain(list) { for (var i = 0; i < list.length - 1; i++) list[i].connect(list[i + 1]); list[list.length - 1].connect(BG.master); }
+function bgLfo(freq, depth, param) { var o = BG.ctx.createOscillator(), g = bgGain(depth); o.frequency.value = freq; o.connect(g); g.connect(param); o.start(); BG.nodes.push(o); }
+function bgTone(t, f, dur, vol, type, f2) { // note brève : boîte à musique, oiseau, grillon, goutte
+  var ctx = BG.ctx, o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type || 'sine'; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur * 0.7);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(BG.master); o.start(t); o.stop(t + dur + 0.05);
+}
+function rnd(a, b) { return a + Math.random() * (b - a); }
+var NOTES = [392, 440, 523.3, 587.3, 659.3, 784, 880, 1046.5]; // gamme pentatonique douce
+var BASS = [130.8, 110, 87.3, 98]; // do, la, fa, sol
+var AMB = {
+  music: { setup: function () {}, ev: function (t) { // berceuse improvisée, jamais deux fois la même
+    if (BG.step % 4 === 0) { var b = BASS[Math.floor(BG.step / 4) % 4]; bgTone(t, b, 3.2, 0.10, 'sine'); bgTone(t, b * 2, 2.4, 0.03, 'triangle'); }
+    if (Math.random() > 0.2) {
+      BG.idx = Math.max(0, Math.min(NOTES.length - 1, BG.idx + Math.round(rnd(-2.4, 2.4))));
+      bgTone(t, NOTES[BG.idx], 1.8, 0.09, 'sine'); bgTone(t, NOTES[BG.idx] * 2, 0.6, 0.015, 'sine');
+    }
+    BG.step++; return 0.62;
+  } },
+  sea: { setup: function () {
+    var g = bgGain(0.5); bgChain([bgNoise(true), bgFilter('lowpass', 650), g]); bgLfo(0.08, 0.42, g.gain);
+    var g2 = bgGain(0.06); bgChain([bgNoise(false), bgFilter('bandpass', 2500, 0.6), g2]); bgLfo(0.08, 0.05, g2.gain);
+  } },
+  forest: { setup: function () {
+    var g = bgGain(0.32), f = bgFilter('bandpass', 450, 0.7); bgChain([bgNoise(true), f, g]); bgLfo(0.05, 0.14, g.gain); bgLfo(0.03, 150, f.frequency);
+  }, ev: function (t) { // un oiseau chante de temps en temps
+    var n = 2 + Math.floor(Math.random() * 4), base = rnd(2300, 3400);
+    for (var i = 0; i < n; i++) bgTone(t + i * 0.13, base, 0.1, 0.035, 'sine', base * rnd(1.2, 1.5));
+    return rnd(1.8, 5);
+  } },
+  rain: { setup: function () {
+    bgChain([bgNoise(false), bgFilter('highpass', 500), bgFilter('lowpass', 4500), bgGain(0.22)]);
+    bgChain([bgNoise(true), bgFilter('lowpass', 300), bgGain(0.3)]);
+  }, ev: function (t) { bgTone(t, rnd(1400, 2600), 0.05, 0.02, 'sine', 600); return rnd(0.15, 0.9); } },
+  night: { setup: function () {
+    bgChain([bgNoise(true), bgFilter('lowpass', 380), bgGain(0.18)]);
+  }, ev: function (t) { // grillons
+    var f = rnd(4200, 4600); for (var i = 0; i < 3; i++) bgTone(t + i * 0.06, f, 0.035, 0.012, 'sine');
+    return rnd(0.7, 1.6);
+  } }
+};
+function bgLevel() { return Math.max(0, Math.min(1, (S.settings.bgVolume || 0.3) * S.settings.maxVolume)); }
+function bgStart(kind) {
+  bgStop(0.2);
+  if (!kind || kind === 'none' || !AMB[kind]) return;
+  var ctx = bgCtx(); if (!ctx) return;
+  try {
+    BG.kind = kind; BG.step = 0; BG.idx = 2;
+    BG.master = ctx.createGain(); BG.master.connect(ctx.destination);
+    BG.master.gain.setValueAtTime(0.0001, ctx.currentTime); BG.master.gain.linearRampToValueAtTime(bgLevel(), ctx.currentTime + 2.5);
+    AMB[kind].setup();
+    if (AMB[kind].ev) {
+      BG.next = ctx.currentTime + 0.4;
+      BG.timer = setInterval(function () {
+        if (!BG.master || ctx.state !== 'running') return;
+        while (BG.next < ctx.currentTime + 0.8) BG.next += AMB[kind].ev(BG.next);
+      }, 200);
+    }
+  } catch (e) { bgStop(0); }
+}
+function bgStop(fade) {
+  clearInterval(BG.timer); BG.timer = null; BG.kind = null;
+  var m = BG.master, ns = BG.nodes; BG.master = null; BG.nodes = [];
+  if (!m) return;
+  var ctx = BG.ctx, f = fade || 0.05;
+  try { m.gain.cancelScheduledValues(ctx.currentTime); m.gain.setValueAtTime(m.gain.value, ctx.currentTime); m.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + f); } catch (e) {}
+  setTimeout(function () { ns.forEach(function (n) { try { n.stop(); } catch (e) {} }); try { m.disconnect(); } catch (e) {} }, f * 1000 + 100);
+  if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(function () {});
+}
+function bgPause(on) { if (!BG.ctx || !BG.master) return; try { if (on) BG.ctx.suspend(); else BG.ctx.resume(); } catch (e) {} }
+function storyBg(nid) { if (S.settings.bgOn) bgStart(storyAmbiance(P.story, nid)); }
+
+/* ----- Minuterie de sommeil & écran ----- */
+function startSleepTimer() {
+  if (!S.settings.sleepMin || P.sleepActive) return;
+  P.sleepActive = true;
+  clearTimeout(P.sleepTimer);
+  P.sleepTimer = setTimeout(function () {
+    if (P.mode) P.sleepPending = true; // on laisse finir le passage en cours
+    else sleepNow();
+  }, S.settings.sleepMin * 60000);
+}
+function resetSleep() { clearTimeout(P.sleepTimer); P.sleepActive = false; P.sleepPending = false; }
+function sleepNow() { stopAll(); keepAwake(false); P.sleepPending = true; go('sleep'); }
+function keepAwake(on) {
+  try {
+    if (on && navigator.wakeLock && !P.wake) navigator.wakeLock.request('screen').then(function (w) { P.wake = w; }).catch(function () {});
+    if (!on && P.wake) { P.wake.release(); P.wake = null; }
+  } catch (e) {}
+}
+// Débloque l'audio au premier toucher (exigé par les navigateurs)
+var unlocked = false;
+function silentWav() {
+  var n = 400, buf = new ArrayBuffer(44 + n), d = new DataView(buf);
+  function w(o, s) { for (var i = 0; i < s.length; i++) d.setUint8(o + i, s.charCodeAt(i)); }
+  w(0, 'RIFF'); d.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+  d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); w(36, 'data'); d.setUint32(40, n, true);
+  for (var i = 0; i < n; i++) d.setUint8(44 + i, 128);
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+function unlock() {
+  if (unlocked) return; unlocked = true;
+  try { if (!P.mode) { audio.src = silentWav(); var p = audio.play(); if (p && p.catch) p.catch(function () {}); } } catch (e) {}
+}
+function goFullscreen() {
+  if (!S.settings.fullscreen) return;
+  var d = document, el = d.documentElement;
+  if (d.fullscreenElement || d.webkitFullscreenElement) return;
+  try { var p = (el.requestFullscreen || el.webkitRequestFullscreen || function () {}).call(el); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+}
+document.addEventListener('touchstart', function () { unlock(); }, true);
+document.addEventListener('mousedown', function () { unlock(); }, true);
+
+/* ----- Verrou parents ----- */
+function openGate(target) {
+  var a = 3 + Math.floor(Math.random() * 7), b = 3 + Math.floor(Math.random() * 7);
+  go('gate', { a: a, b: b, val: '', target: target || 'parent' });
+}
+function renderGate() {
+  var keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'];
+  app.innerHTML = '<div class="kid gate"><button class="rbtn back" data-a="gateBack">' + ICON.back + '</button><div class="q">Pour les parents : combien font ' + screen.a + ' × ' + screen.b + ' ?</div>' +
+    '<div class="val" id="gval">' + esc(screen.val) + '</div><div class="keypad">' +
+    keys.map(function (k) { return '<button data-a="gkey" data-k="' + k + '" class="' + (k === 'OK' ? 'okk' : '') + '">' + k + '</button>'; }).join('') + '</div></div>';
+}
+
+/* =============== Espace parents =============== */
+var TABS = [['stories', '📚 Histoires'], ['settings', '⚙️ Réglages'], ['backup', '💾 Sauvegarde'], ['help', '❓ Aide']];
+function renderParent() {
+  var tab = screen.tab || 'stories';
+  app.innerHTML = '<div class="parent"><div class="p-head"><b>👨‍👩‍👧 Espace parents</b><span class="sp"></span><button class="btn" data-a="exitParent">Retour aux histoires ▶</button></div>' +
+    '<div class="tabs">' + TABS.map(function (t) { return '<button data-a="tab" data-t="' + t[0] + '" class="' + (t[0] === tab ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
+    '<div class="p-body">' + ({ stories: tabStories, settings: tabSettings, backup: tabBackup, help: tabHelp }[tab])() + '</div></div>';
+  if (tab === 'backup') fillStorage();
+}
+function tabStories() {
+  var h = '<div class="box ai-banner row"><div style="flex:1;min-width:200px"><div class="h3">✨ Créer une histoire avec l\'IA</div><div class="muted">Choisissez un thème, un héros, un lieu et un objet : l\'histoire s\'écrit toute seule.</div></div><button class="btn primary big" data-a="aiOpen">✨ C\'est parti</button></div>' +
+    '<div class="row" style="margin-bottom:12px"><button class="btn primary" data-a="newFolder">+ Nouvel univers</button><span class="muted" style="margin-left:8px">Un univers est un dossier qui regroupe des histoires (ex : Animaux, Dodo…).</span></div>';
+  if (!S.folders.length) h += '<div class="box muted">Aucun univers pour l\'instant. Commencez par en créer un.</div>';
+  return h + S.folders.map(function (f) {
+    var st = storiesOf(f.id);
+    return '<div class="box"><div class="row"><div class="thumb" style="' + artStyle(f.art, f.color) + '">' + thumbInner(f.art) + '</div>' +
+      '<div style="flex:1;min-width:140px"><div class="h3">' + esc(f.name || 'Sans nom') + '</div><div class="muted">' + st.length + ' histoire' + (st.length > 1 ? 's' : '') + '</div></div>' +
+      '<button class="btn small" data-a="moveFolder" data-id="' + f.id + '" data-d="-1">⬆</button><button class="btn small" data-a="moveFolder" data-id="' + f.id + '" data-d="1">⬇</button>' +
+      '<button class="btn small" data-a="editFolder" data-id="' + f.id + '">✏️ Modifier</button></div>' +
+      st.map(function (s) {
+        var nb = Object.keys(s.nodes).length, choix = s.nodes[s.rootId].children.length > 0;
+        return '<div class="srow"><div class="thumb" style="' + artStyle(s.art, f.color) + '">' + thumbInner(s.art) + '</div><div class="info"><div class="t">' + esc(s.title || 'Sans titre') +
+          (choix ? '<span class="badge">à choix</span>' : '') + '</div><div class="muted">' + nb + ' passage' + (nb > 1 ? 's' : '') + '</div></div>' +
+          '<button class="btn small" data-a="moveStory" data-id="' + s.id + '" data-d="-1">⬆</button><button class="btn small" data-a="moveStory" data-id="' + s.id + '" data-d="1">⬇</button>' +
+          '<button class="btn small" data-a="editStory" data-id="' + s.id + '">✏️ Modifier</button></div>';
+      }).join('') +
+      '<div class="row" style="margin-top:10px"><button class="btn small primary" data-a="newStory" data-id="' + f.id + '">+ Nouvelle histoire</button>' +
+      '<button class="btn small" data-a="bulkMp3" data-id="' + f.id + '">🎵 Ajouter plusieurs MP3 d\'un coup</button></div></div>';
+  }).join('');
+}
+function fmtSetting(k, v) {
+  if (k === 'maxVolume' || k === 'bgVolume') return Math.round(v * 100) + ' %';
+  if (k === 'rate' || k === 'pitch') return '× ' + Number(v).toFixed(2);
+  return v;
+}
+function tabSettings() {
+  var s = S.settings, fv = frVoices();
+  var sleepOpts = [0, 5, 10, 15, 20, 30, 45, 60];
+  return '<div class="box"><div class="h3">🔊 Son</div>' +
+    '<label class="f">Volume maximum : <span data-out="maxVolume">' + fmtSetting('maxVolume', s.maxVolume) + '</span></label>' +
+    '<input type="range" min="0.1" max="1" step="0.05" value="' + s.maxVolume + '" data-set="maxVolume" data-num="1">' +
+    '<div class="muted">Limite le volume des histoires. Pensez aussi à régler le volume de la tablette.</div>' +
+    '<label class="f">Minuterie de sommeil</label><select data-set="sleepMin" data-num="1">' + sleepOpts.map(function (m) { return '<option value="' + m + '"' + (m === s.sleepMin ? ' selected' : '') + '>' + (m ? 'Arrêter après ' + m + ' minutes' : 'Désactivée') + '</option>'; }).join('') + '</select>' +
+    '<div class="muted">Le compte à rebours démarre à la première histoire. À la fin, le passage en cours se termine puis l\'écran « Bonne nuit » s\'affiche (déverrouillage par un parent).</div></div>' +
+    '<div class="box"><div class="h3">🎶 Ambiance de fond</div>' +
+    '<label class="chk"><input type="checkbox" data-set="bgOn"' + (s.bgOn ? ' checked' : '') + '> Jouer un bruitage ou une petite musique pendant les histoires</label>' +
+    '<label class="f">Volume de l\'ambiance : <span data-out="bgVolume">' + fmtSetting('bgVolume', s.bgVolume) + '</span></label>' +
+    '<input type="range" min="0.05" max="0.8" step="0.05" value="' + s.bgVolume + '" data-set="bgVolume" data-num="1">' +
+    '<div class="muted">L\'ambiance se choisit pour chaque histoire (Modifier → Ambiance sonore), « Automatique » par défaut. Écouter :</div><div>' +
+    AMB_LIST.slice(2).map(function (a) { return '<button class="btn small" data-a="testAmb" data-k="' + a[0] + '">' + a[1] + '</button>'; }).join('') + '</div></div>' +
+    '<div class="box"><div class="h3">🗣️ Voix de la tablette</div>' +
+    '<label class="f" style="margin-top:0">Choix de la voix</label><select data-set="voiceMode"><option value="random"' + (s.voiceMode === 'random' ? ' selected' : '') + '>Au hasard à chaque histoire : féminine ou masculine</option><option value="fixed"' + (s.voiceMode !== 'random' ? ' selected' : '') + '>Toujours la même voix</option></select>' +
+    (s.voiceMode === 'random' ? '<div style="margin-top:6px"><button class="btn small" data-a="testVoice" data-g="f">▶ Voix féminine</button><button class="btn small" data-a="testVoice" data-g="m">▶ Voix masculine</button></div>' : '') +
+    (useCT() ? '<div class="muted" style="margin:8px 0">Dans cette page Claude, les histoires sont lues avec la voix de Claude (seuls la vitesse et le choix de voix s\'appliquent). <button class="btn small" data-a="testVoice">▶ Tester</button></div>' +
+      (s.voiceMode === 'random' ? ['F', 'M'].map(function (x) {
+        var k = 'ctVoice' + x;
+        return '<label class="f">Voix Claude ' + (x === 'F' ? 'féminine' : 'masculine') + '</label><select data-set="' + k + '">' + CT_VOICES.map(function (c) { return '<option value="' + c[0] + '"' + (s[k] === c[0] ? ' selected' : '') + '>' + c[1] + '</option>'; }).join('') + '</select>';
+      }).join('') + '<div class="muted">Écoutez avec les boutons ci-dessus et échangez les voix si besoin.</div>' : '') : '') +
+    (window.speechSynthesis ? (
+      (s.voiceMode === 'random' && !useCT() ? ['F', 'M'].map(function (x) {
+        var k = 'voice' + x, g = x.toLowerCase();
+        return '<label class="f">' + (x === 'F' ? '👩 Voix féminine' : '👨 Voix masculine') + '</label><select data-set="' + k + '"><option value="">Automatique' + (genderVoices(g).length ? ' (' + esc(genderVoices(g)[0].name) + ')' : ' (voix grave/aiguë imitée)') + '</option>' +
+          fv.map(function (v) { var vg = voiceGender(v); return '<option value="' + esc(v.voiceURI) + '"' + (v.voiceURI === s[k] ? ' selected' : '') + '>' + esc(v.name + ' (' + v.lang + ')') + (vg ? (vg === 'f' ? ' ♀' : ' ♂') : '') + '</option>'; }).join('') + '</select>';
+      }).join('') + '<div class="muted">Écoutez chaque voix avec les boutons ci-dessus, puis gardez les deux qui parlent le mieux (évitez celles marquées fr-CA, fr-BE ou fr-CH si l\'accent ne vous plaît pas). S\'il n\'y a pas de voix d\'homme, la tablette rend une voix plus grave pour l\'imiter ; pour une vraie voix d\'homme, installez-en une (onglet Aide).</div>' : '') +
+      (s.voiceMode === 'random' ? '' : '<label class="f">Voix</label><select data-set="voiceURI"><option value="">Automatique (français)</option>' +
+      fv.map(function (v) { return '<option value="' + esc(v.voiceURI) + '"' + (v.voiceURI === s.voiceURI ? ' selected' : '') + '>' + esc(v.name + ' (' + v.lang + ')') + '</option>'; }).join('') + '</select>') +
+      (fv.length ? '' : '<div class="muted">Aucune voix française détectée pour l\'instant. Voir l\'onglet Aide pour l\'installer.</div>') +
+      '<label class="f">Vitesse : <span data-out="rate">' + fmtSetting('rate', s.rate) + '</span></label><input type="range" min="0.6" max="1.4" step="0.05" value="' + s.rate + '" data-set="rate" data-num="1">' +
+      '<label class="f">Hauteur de la voix : <span data-out="pitch">' + fmtSetting('pitch', s.pitch) + '</span></label><input type="range" min="0.6" max="1.6" step="0.05" value="' + s.pitch + '" data-set="pitch" data-num="1">' +
+      '<div><button class="btn" data-a="testVoice">▶ Tester la voix</button></div>'
+    ) : '<div class="muted">Ce navigateur ne propose pas de voix de synthèse.</div>') +
+    '<label class="f">📖 Prononciation des mots difficiles</label>' +
+    '<textarea rows="5" data-set="pron" placeholder="pokeball = pokéball">' + esc(s.pron || '') + '</textarea>' +
+    '<div class="muted">Une ligne par mot : <b>mot écrit = comment le dire</b>. Écrivez la prononciation comme elle se lit en français, avec les accents (ex : <i>Pikachu = Pikatchou</i>, <i>Ash = Ache</i>). Le pluriel en « s » est compris tout seul. Le texte affiché ne change pas, seule la voix en tient compte.</div>' +
+    '<div><button class="btn small" data-a="testPron">▶ Écouter ces mots</button></div></div>' +
+    '<div class="box" id="aiSettings"><div class="h3">✨ Création d\'histoires par l\'IA</div>' +
+    (IN_CLAUDE ? '<div class="muted" style="margin-bottom:8px">Dans cette page Claude, les histoires sont écrites par Claude avec votre compte claude.ai : aucune clé n\'est nécessaire (une autorisation vous sera demandée la première fois). Les réglages ci-dessous servent à la version installée.</div>' : '') +
+    '<label class="f">Service d\'IA</label><select data-set="aiProvider"><option value="gemini"' + (s.aiProvider === 'gemini' ? ' selected' : '') + '>Google Gemini (offre gratuite possible)</option><option value="claude"' + (s.aiProvider === 'claude' ? ' selected' : '') + '>Claude (Anthropic, payant)</option></select>' +
+    (s.aiProvider === 'gemini' ?
+      '<label class="f">Clé API Gemini</label><input type="password" data-set="geminiKey" value="' + esc(s.geminiKey) + '" placeholder="AIza…" autocomplete="off">' +
+      '<label class="f">Modèle Gemini</label><input type="text" data-set="geminiModel" value="' + esc(s.geminiModel) + '" placeholder="gemini-3.8-flash">' +
+      '<div class="muted">Clé à créer sur <b>aistudio.google.com</b> (Get API key). Avec l\'offre gratuite, Google peut utiliser vos demandes pour améliorer ses produits : évitez d\'y mettre des informations personnelles. Le nombre d\'histoires gratuites par jour est limité (voir aistudio.google.com/rate-limit).</div>'
+    :
+      '<label class="f">Clé API Claude</label><input type="password" data-set="aiKey" value="' + esc(s.aiKey) + '" placeholder="sk-ant-…" autocomplete="off">' +
+      '<div class="muted">Créez une clé sur <b>platform.claude.com</b> (rubrique API Keys) et ajoutez un peu de crédit (Billing). Une histoire coûte environ 5 à 15 centimes.</div>') +
+    '<div class="muted">Les clés restent sur cet appareil et ne sont jamais incluses dans les sauvegardes.</div>' +
+    '<label class="f">Âge des enfants</label><input type="text" data-set="kidsAge" value="' + esc(s.kidsAge) + '" placeholder="Ex : 4 et 6 ans">' +
+    '<label class="f">Prénoms des enfants (facultatif)</label><input type="text" data-set="kidsNames" value="' + esc(s.kidsNames) + '" placeholder="Ex : Léa et Emma">' +
+    '<div class="muted">Si vous le souhaitez, l\'IA peut les faire apparaître dans les histoires.</div></div>' +
+    '<div class="box"><div class="h3">👧 Pour les enfants</div>' +
+    '<label class="chk"><input type="checkbox" data-set="speakChoices"' + (s.speakChoices ? ' checked' : '') + '> Lire les choix à voix haute (1 toucher = entendre, 2 touchers = choisir)</label>' +
+    '<label class="chk"><input type="checkbox" data-set="announceTitles"' + (s.announceTitles ? ' checked' : '') + '> Annoncer aussi le nom des univers et des histoires avant de les lancer</label>' +
+    '<label class="chk"><input type="checkbox" data-set="fullscreen"' + (s.fullscreen ? ' checked' : '') + '> Plein écran automatique</label></div>';
+}
+function tabBackup() {
+  return '<div class="box"><div class="h3">📦 Stockage</div><div id="storeInfo" class="muted">Calcul…</div>' +
+    '<div class="muted" style="margin-top:6px">Les histoires sont enregistrées uniquement sur cet appareil, dans ce navigateur. Faites une sauvegarde de temps en temps !</div></div>' +
+    '<div class="box"><div class="h3">⬇️ Exporter</div><p class="muted">Crée un fichier <b>.histoires</b> qui contient tous les univers, histoires, images et sons. Idéal pour préparer les histoires sur l\'ordinateur puis les transférer sur la tablette (câble USB, Google Drive, e-mail…).</p>' +
+    '<button class="btn primary" data-a="exportAll">Exporter toutes les histoires</button></div>' +
+    '<div class="box"><div class="h3">⬆️ Importer</div><p class="muted">Ajoute le contenu d\'un fichier .histoires. Les histoires déjà présentes avec le même identifiant sont remplacées, les autres sont conservées.</p>' +
+    '<button class="btn primary" data-a="importFile">Importer un fichier .histoires</button></div>' +
+    '<div class="box"><div class="h3">⚠️ Zone dangereuse</div><button class="btn danger" data-a="wipe">Tout effacer</button></div>';
+}
+function fillStorage() {
+  var el = document.getElementById('storeInfo'); if (!el) return;
+  var n = S.stories.length + ' histoire(s) dans ' + S.folders.length + ' univers.';
+  if (navigator.storage && navigator.storage.estimate) {
+    navigator.storage.estimate().then(function (e) { el.textContent = n + ' Espace utilisé : ' + fmtSize(e.usage || 0) + (e.quota ? ' sur ' + fmtSize(e.quota) + ' disponibles.' : '.'); }).catch(function () { el.textContent = n; });
+  } else el.textContent = n;
+}
+function tabHelp() {
+  return '<div class="box help"><div class="h3">Comment ça marche ?</div>' +
+    '<h4>📚 Univers et histoires</h4><p>Créez des <b>univers</b> (dossiers) puis ajoutez-y des <b>histoires</b>. Chaque histoire a une image (photo ou emoji) et un ou plusieurs <b>passages</b>.</p>' +
+    '<h4>🔀 Histoires à choix</h4><p>L\'enfant fait d\'abord tous ses choix (par exemple le héros, puis le lieu), puis l\'histoire correspondante est racontée <b>en entier, sans interruption</b>. Dans l\'éditeur, un passage qui a des choix est une <b>question</b> courte (« Choisis ton héros ! ») ; un passage sans choix est une <b>histoire complète</b>. Le bouton 📋 Dupliquer copie un choix avec tout ce qu\'il contient, pratique pour reposer la même question dans chaque branche.</p>' +
+    '<h4>✨ Créer avec l\'IA</h4><p>Dans l\'onglet Histoires, « Créer une histoire avec l\'IA » : donnez un thème, un héros, un lieu et un objet, choisissez simple ou à choix, et l\'IA (Gemini ou Claude) écrit tous les passages, lus ensuite par la voix de la tablette. L\'histoire s\'ouvre dans l\'éditeur pour que vous la relisiez avant de l\'enregistrer. Il faut une connexion Internet pendant l\'écriture, et une clé API (Réglages). Une fois enregistrée, l\'histoire s\'écoute hors ligne.</p>' +
+    '<h4>🎵 Sons</h4><p>Pour chaque passage : un <b>fichier audio</b> (MP3, M4A… par exemple votre voix enregistrée avec l\'application Enregistreur du téléphone) ou un <b>texte</b> lu par la voix de la tablette.</p>' +
+    '<h4>🗣️ Installer une voix française</h4><p>Paramètres Android → Langue et saisie (ou Gestion générale) → Synthèse vocale → moteur <b>Google</b> → Installer les données vocales → Français. Puis rouvrez l\'application.</p>' +
+    '<h4>🔒 Empêcher les enfants de sortir de l\'application</h4><p>Activez <b>l\'épinglage d\'écran</b> : Paramètres → Sécurité → Épinglage d\'écran. Ouvrez l\'application, touchez le bouton des applications récentes, puis l\'icône de l\'appli → Épingler. Pour quitter : maintenir Retour + Aperçu.</p>' +
+    '<h4>⚙️ Accès parents</h4><p>Le petit engrenage en haut à droite de l\'accueil ouvre cet espace après une multiplication.</p>' +
+    '<h4>💾 Sauvegarde</h4><p>Tout est stocké sur la tablette. Utilisez l\'onglet Sauvegarde pour exporter un fichier et ne rien perdre (ou pour transférer depuis un ordinateur).</p></div>';
+}
+
+/* ----- Fenêtre univers ----- */
+var M = null;
+function openFolderModal(fid) {
+  var f = fid ? clone(folderOf(fid)) : { id: uid(), name: '', art: { emoji: '⭐' }, color: COLORS[S.folders.length % COLORS.length], order: S.folders.length };
+  M = { obj: f, isNew: !fid }; renderModal();
+}
+function renderModal() {
+  if (!M) { modalEl.className = 'hidden'; modalEl.innerHTML = ''; return; }
+  var f = M.obj; modalEl.className = '';
+  modalEl.innerHTML = '<div class="m-back"><div class="m-box"><div class="h3">' + (M.isNew ? 'Nouvel univers' : 'Modifier l\'univers') + '</div>' +
+    '<label class="f">Nom</label><input type="text" data-mf="name" value="' + esc(f.name) + '" placeholder="Ex : Les animaux">' +
+    '<label class="f">Image</label>' + artPicker('modal', f.art, f.color) +
+    '<label class="f">Couleur</label><div class="swatches">' + COLORS.map(function (c) { return '<button data-a="folderColor" data-c="' + c + '" class="' + (c === f.color ? 'on' : '') + '" style="background:' + c + '"></button>'; }).join('') + '</div>' +
+    '<div class="row" style="margin-top:16px">' + (M.isNew ? '' : '<button class="btn danger" data-a="deleteFolder">Supprimer</button>') + '<span class="sp"></span>' +
+    '<button class="btn" data-a="closeModal">Annuler</button><button class="btn primary" data-a="saveFolder">Enregistrer</button></div></div></div>';
+}
+function artPicker(target, art, color) {
+  return '<div><div class="row"><div class="thumb big" style="' + artStyle(art, color) + '">' + thumbInner(art) + '</div><div>' +
+    '<button class="btn small" data-a="artPhoto" data-t="' + target + '">📷 Choisir une image</button>' +
+    (art && art.img ? '<button class="btn small danger" data-a="artClear" data-t="' + target + '">Retirer l\'image</button>' : '') + '</div></div>' +
+    '<div class="emojis">' + EMOJIS.map(function (e) { return '<button data-a="artEmoji" data-t="' + target + '" data-e="' + e + '" class="' + (art && !art.img && art.emoji === e ? 'on' : '') + '">' + e + '</button>'; }).join('') + '</div></div>';
+}
+function artObj(t) {
+  if (t === 'modal') return M.obj.art;
+  if (t === 'story') return E.story.art;
+  if (t.indexOf('node:') === 0) return E.story.nodes[t.slice(5)].art;
+}
+function rerenderFor(t) { if (t === 'modal') renderModal(); else { E.dirty = true; renderEditor(); } }
+
+/* ----- Éditeur d'histoire ----- */
+var E = null;
+var pv = new Audio(); var pvUrl = null;
+function openEditor(sid, fid) {
+  var st;
+  if (sid) st = clone(storyById(sid));
+  else { var r = uid(); st = { id: uid(), folderId: fid, title: '', art: { emoji: '📖' }, order: storiesOf(fid).length, rootId: r, nodes: {} }; st.nodes[r] = newNode(r); }
+  E = { story: st, isNew: !sid, pending: {}, dirty: false };
+  go('editor');
+}
+function renderEditor() {
+  var y = window.pageYOffset, s = E.story;
+  app.innerHTML = '<div class="parent"><div class="p-head"><button class="btn" data-a="editorBack">⬅ Retour</button><b>' + (E.isNew ? 'Nouvelle histoire' : 'Modifier l\'histoire') + '</b><span class="sp"></span><button class="btn primary" data-a="editorSave">💾 Enregistrer</button></div><div class="p-body">' +
+    '<div class="box"><label class="f" style="margin-top:0">Titre de l\'histoire</label><input type="text" data-f="title" value="' + esc(s.title) + '" placeholder="Ex : Le voyage de Plume">' +
+    '<label class="f">Univers</label><select data-f="folderId">' + S.folders.map(function (f) { return '<option value="' + f.id + '"' + (f.id === s.folderId ? ' selected' : '') + '>' + esc(f.name) + '</option>'; }).join('') + '</select>' +
+    '<label class="f">Image de l\'histoire</label>' + artPicker('story', s.art, folderColor(s.folderId)) +
+    '<label class="f">Ambiance sonore pendant l\'histoire</label><div class="row"><select data-f="ambiance" style="flex:1;margin-right:8px">' +
+    AMB_LIST.map(function (a) { return '<option value="' + a[0] + '"' + ((s.ambiance || 'auto') === a[0] ? ' selected' : '') + '>' + a[1] + '</option>'; }).join('') + '</select>' +
+    '<button class="btn small" data-a="ambPreview">▶ Écouter</button><button class="btn small" data-a="stopPreview">⏹</button></div>' +
+    '<div class="muted">Bruitage ou petite musique joués doucement sous la voix. « Automatique » choisit d\'après les mots de l\'histoire (mer, forêt, nuit…).</div></div>' +
+    (E.ai ? '<div class="box ai-banner">✨ <b>Histoire écrite par l\'IA.</b> Relisez et écoutez les passages (bouton ▶ Écouter), modifiez ce que vous voulez, changez les images, puis touchez <b>Enregistrer</b>.</div>' : '') +
+    '<div class="box"><div class="h3">Déroulé de l\'histoire</div><p class="muted">Histoire simple : un seul son, raconté en entier. Histoire à choix : l\'enfant répond d\'abord à une ou plusieurs <b>questions</b> (le héros, le lieu…), puis l\'<b>histoire</b> correspondant à ses choix est racontée en entier, sans interruption. Ajouter un choix transforme le passage en question.</p>' +
+    nodeHTML(s.rootId, 0, '') + '</div>' +
+    (E.isNew ? '' : '<div class="box"><button class="btn danger" data-a="deleteStory">🗑 Supprimer cette histoire</button></div>') +
+    '</div></div>';
+  window.scrollTo(0, y);
+}
+function nodeHTML(nid, depth, label) {
+  var n = E.story.nodes[nid], isRoot = depth === 0, isQ = n.children.length > 0;
+  var h = '<div class="node"><div class="node-inner"><div class="row"><b class="ntag">' + (isRoot ? (isQ ? '▶ Début' : '▶ L\'histoire') : esc(label) + (n.title ? ' : ' + esc(n.title) : '')) + '</b><span class="sp"></span>' +
+    (isRoot ? '' : '<button class="btn small" data-a="dupNode" data-id="' + nid + '">📋 Dupliquer</button><button class="btn small danger" data-a="delNode" data-id="' + nid + '">Supprimer ce choix</button>') + '</div>';
+  if (!isRoot) h += '<label class="f">Nom du choix (affiché et lu à l\'enfant)</label><input type="text" data-n="' + nid + '" data-k="title" value="' + esc(n.title) + '" placeholder="Ex : Pikachu">' +
+    '<label class="f">Image du choix</label>' + artPicker('node:' + nid, n.art, '#ece8ff');
+  h += '<label class="f">' + (isQ ? '❓ Question posée à l\'enfant (court)' : '📖 Histoire racontée en entier') + '</label><div><button class="btn small' + (n.mode === 'mp3' ? ' on' : '') + '" data-a="nodeMode" data-id="' + nid + '" data-m="mp3">🎵 Fichier audio</button>' +
+    '<button class="btn small' + (n.mode === 'tts' ? ' on' : '') + '" data-a="nodeMode" data-id="' + nid + '" data-m="tts">🗣️ Texte lu par la tablette</button></div>';
+  if (n.mode === 'mp3') {
+    h += '<div class="row" style="margin-top:6px"><button class="btn small" data-a="nodeAudio" data-id="' + nid + '">📂 ' + (n.audioKey ? 'Changer de fichier' : 'Choisir un fichier') + '</button>' +
+      '<span class="muted" style="margin:0 8px">' + (n.audioKey ? esc(n.audioName || 'fichier audio') : 'Aucun fichier choisi') + '</span></div>';
+  } else {
+    h += '<textarea rows="' + (isQ ? 2 : 6) + '" style="margin-top:6px" data-n="' + nid + '" data-k="text" placeholder="' + (isQ ? 'Ex : Quel héros veux-tu ?' : 'Écrivez ici l\'histoire que la tablette lira…') + '">' + esc(n.text) + '</textarea>';
+  }
+  if (isQ) h += '<div class="muted">Après la question, les noms des choix sont lus à voix haute (réglable).</div>';
+  h += '<div><button class="btn small" data-a="preview" data-id="' + nid + '">▶ Écouter</button><button class="btn small" data-a="stopPreview">⏹ Stop</button></div>';
+  h += '<div class="children"><div class="muted ctitle">' + (isQ ? 'L\'enfant choisit parmi :' : '🏁 Ce passage est une histoire complète.') + '</div>' +
+    n.children.map(function (c, i) { return nodeHTML(c, depth + 1, (label ? label + '.' : 'Choix ') + (i + 1)); }).join('') +
+    '<button class="btn small primary" data-a="addChild" data-id="' + nid + '">+ Ajouter un choix' + (isQ ? '' : ' (pose une question avant)') + '</button></div></div></div>';
+  return h;
+}
+function parentOf(nid) { var s = E.story; return Object.keys(s.nodes).filter(function (k) { return s.nodes[k].children.indexOf(nid) >= 0; })[0]; }
+function removeSubtree(nid) { var n = E.story.nodes[nid]; if (!n) return; n.children.forEach(removeSubtree); delete E.story.nodes[nid]; }
+function stopPreview() { try { pv.pause(); } catch (e) {} if (pvUrl) { URL.revokeObjectURL(pvUrl); pvUrl = null; } if (window.speechSynthesis) speechSynthesis.cancel(); ctStop(); bgStop(0.3); }
+function ambPreview() {
+  stopPreview();
+  var s = E.story, k = storyAmbiance(s, s.rootId);
+  if (k === 'none') { toast((s.ambiance || 'auto') === 'auto' ? 'Automatique : pas d\'ambiance (fichier audio).' : 'Aucune ambiance.'); return; }
+  if ((s.ambiance || 'auto') === 'auto') { var a = AMB_LIST.filter(function (x) { return x[0] === k; })[0]; toast('Automatique : ' + a[1], 2500); }
+  bgStart(k);
+}
+function preview(nid) {
+  stopPreview(); var n = E.story.nodes[nid];
+  if (n.mode === 'mp3') {
+    if (!n.audioKey) { toast('Choisissez d\'abord un fichier audio.'); return; }
+    var b = E.pending[n.audioKey];
+    (b ? Promise.resolve(b) : getBlob(n.audioKey)).then(function (blob) {
+      if (!blob) { toast('Fichier introuvable.'); return; }
+      pvUrl = URL.createObjectURL(blob); pv.src = pvUrl; pv.volume = S.settings.maxVolume;
+      var p = pv.play(); if (p && p.catch) p.catch(function () { toast('Ce format audio n\'est pas lisible ici.'); });
+    });
+  } else {
+    if (!n.text.trim()) { toast('Écrivez d\'abord un texte.'); return; }
+    if (useCT()) { ctSay(n.text); return; }
+    if (!window.speechSynthesis) { toast('Pas de voix de synthèse sur cet appareil.'); return; }
+    chunkText(n.text).forEach(function (c) { speechSynthesis.speak(makeUtter(c)); });
+  }
+}
+function leaveEditor() {
+  function leave() { stopPreview(); E = null; go('parent', { tab: 'stories' }); }
+  if (E && E.dirty) askConfirm('Quitter sans enregistrer les modifications ?', 'Quitter').then(function (ok) { if (ok) leave(); });
+  else leave();
+}
+function saveEditor() {
+  var s = E.story; stopPreview();
+  if (!s.title.trim()) s.title = 'Sans titre';
+  var old = storyById(s.id);
+  if (old && old.folderId !== s.folderId) s.order = storiesOf(s.folderId).length;
+  var used = blobKeysOf(s);
+  var oldKeys = old ? blobKeysOf(old) : [];
+  var jobs = [];
+  Object.keys(E.pending).forEach(function (k) { if (used.indexOf(k) >= 0) jobs.push(putBlob(k, E.pending[k])); });
+  oldKeys.forEach(function (k) { if (used.indexOf(k) < 0) jobs.push(dbDel('blobs', k)); });
+  toast('Enregistrement…', 10000);
+  Promise.all(jobs).then(function () { return dbPut('stories', s.id, s); }).then(loadAll).then(function () {
+    toast('Histoire enregistrée ✔'); E = null; go('parent', { tab: 'stories' });
+  }).catch(function (e) { toast('Erreur : ' + (e && e.message || e) + ' (espace plein ?)', 6000); });
+}
+function deleteStory(s) {
+  return Promise.all(blobKeysOf(s).map(function (k) { return dbDel('blobs', k); })).then(function () { return dbDel('stories', s.id); });
+}
+
+/* ----- Création d'histoires par l'IA (API Claude) ----- */
+// Appel HTTP direct depuis le navigateur : l'appli est un simple fichier HTML, sans étape de build,
+// et doit rester compatible avec de vieux Chrome.
+var AI = { theme: '', hero: '', place: '', object: '', length: 'medium', plan: null, tone: 'doux', extra: '', useNames: true, folderId: '', busy: false, error: '', ctrl: null, t0: 0, timer: null };
+var AI_SUGG = {
+  theme: ['Pokémon', 'Princesses', 'Dinosaures', 'Espace', 'Pirates', 'Licornes', 'Animaux de la forêt', 'Sous la mer'],
+  hero: ['Pikachu', 'Salamèche', 'Une petite licorne', 'Un dragon gentil', 'Une astronaute', 'Un ourson curieux'],
+  place: ['Au bord de la mer', 'Dans une forêt enchantée', 'Sur la Lune', 'Dans un château', 'En haut d\'une montagne'],
+  object: ['Une Master Ball', 'Une baguette magique', 'Une carte au trésor', 'Une clé dorée', 'Un parapluie volant']
+};
+// L'IA renvoie : un titre, un emoji par option proposée à l'enfant, et une histoire complète par combinaison de choix.
+var AI_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['title', 'emoji', 'options', 'stories'],
+  properties: {
+    title: { type: 'string' },
+    emoji: { type: 'string' },
+    options: { type: 'array', items: {
+      type: 'object', additionalProperties: false, required: ['name', 'emoji'],
+      properties: { name: { type: 'string' }, emoji: { type: 'string' } }
+    } },
+    stories: { type: 'array', items: {
+      type: 'object', additionalProperties: false, required: ['index', 'text'],
+      properties: { index: { type: 'integer' }, text: { type: 'string' } }
+    } }
+  }
+};
+var AI_FORMAT_HINT = 'Réponds uniquement avec un objet JSON de la forme {"title": "...", "emoji": "...", "options": [{"name": "...", "emoji": "..."}], "stories": [{"index": 1, "text": "..."}]}.';
+var AI_STEPS = [
+  { key: 'hero', label: 'Héros', question: 'Choisis ton héros !' },
+  { key: 'place', label: 'Lieu', question: 'Où va se passer l\'histoire ?' },
+  { key: 'object', label: 'Objet', question: 'Quel objet emporter dans l\'aventure ?' }
+];
+var AI_MAX_COMBOS = 8;
+function aiSplit(v) {
+  var seen = {};
+  return String(v || '').split(/\s*[,;\/]\s*|\s+ou\s+/i).map(function (x) { return x.trim(); })
+    .filter(function (x) { var k = x.toLowerCase(); if (!x || seen[k]) return false; seen[k] = true; return true; }).slice(0, 4);
+}
+// Plan : quelles étapes sont choisies par l'enfant (2 réponses ou plus) et quelles combinaisons écrire.
+function aiPlan() {
+  var steps = [], fixed = [];
+  AI_STEPS.forEach(function (st) {
+    var vals = aiSplit(AI[st.key]);
+    if (vals.length > 1) steps.push({ key: st.key, label: st.label, question: st.question, options: vals });
+    else fixed.push({ label: st.label, value: vals[0] || '' });
+  });
+  var combos = [[]];
+  steps.forEach(function (st) { var next = []; combos.forEach(function (c) { st.options.forEach(function (o, i) { next.push(c.concat([i])); }); }); combos = next; });
+  var base = { short: 280, medium: 700, long: 1400 }[AI.length];
+  var words = Math.max(150, Math.min(base, Math.floor(7000 / combos.length)));
+  return { steps: steps, fixed: fixed, combos: combos, words: words };
+}
+function aiPlanText() {
+  var p = aiPlan(), n = p.combos.length;
+  if (n > AI_MAX_COMBOS) return '⚠️ ' + n + ' combinaisons : c\'est trop (maximum ' + AI_MAX_COMBOS + '). Retirez quelques réponses.';
+  var mins = Math.max(1, Math.round(p.words / 140));
+  if (!p.steps.length) return '📖 Histoire simple, sans choix (environ ' + mins + ' min). Mettez plusieurs réponses séparées par des virgules pour que l\'enfant choisisse.';
+  return '🎲 L\'enfant fera ' + p.steps.length + ' choix au début (' + p.steps.map(function (s) { return s.label.toLowerCase(); }).join(', ') + '), puis écoutera l\'histoire en entier. ' +
+    n + ' versions seront écrites, d\'environ ' + mins + ' min chacune.';
+}
+function aiUpdatePlan() { var el = document.getElementById('aiPlan'); if (el) el.textContent = aiPlanText(); }
+function aiOpen() {
+  if (!AI.folderId || (AI.folderId !== '__new' && !folderOf(AI.folderId))) AI.folderId = S.folders.length ? S.folders[0].id : '__new';
+  AI.error = ''; go('ai');
+}
+function aiStep(n, key, label, ph, multi) {
+  return '<div class="box"><label class="f ai-label" style="margin-top:0"><span class="stepn">' + n + '</span>' + label + '</label>' +
+    '<input type="text" data-ai="' + key + '" value="' + esc(AI[key]) + '" placeholder="' + esc(ph) + '">' +
+    (multi ? '<div class="muted" style="margin-top:4px">Une réponse = imposée. Plusieurs réponses séparées par des virgules = l\'enfant choisit.</div>' : '') +
+    '<div class="chips">' + AI_SUGG[key].map(function (s) { return '<button class="chip" data-a="aiChip" data-k="' + key + '" data-v="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div></div>';
+}
+function aiSelect(key, opts) {
+  return '<select data-ai="' + key + '">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (AI[key] === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
+}
+function renderAI() {
+  clearInterval(AI.timer);
+  var head = '<div class="parent"><div class="p-head"><button class="btn" data-a="aiBack">⬅ Retour</button><b>✨ Créer une histoire avec l\'IA</b></div><div class="p-body">';
+  if (AI.busy) {
+    app.innerHTML = head + '<div class="box ai-busy"><div class="big">✨</div><div class="h3" style="margin-top:14px">L\'IA écrit votre histoire…</div>' +
+      '<p class="muted">Cela prend en général entre 30 secondes et 2 minutes. <span id="aiTime"></span></p><button class="btn" data-a="aiCancel">Annuler</button></div></div></div>';
+    AI.timer = setInterval(function () { var el = document.getElementById('aiTime'); if (el) el.textContent = '(' + Math.round((Date.now() - AI.t0) / 1000) + ' s)'; else clearInterval(AI.timer); }, 1000);
+    return;
+  }
+  var names = (S.settings.kidsNames || '').trim();
+  app.innerHTML = head +
+    (aiKeyOk() ? '' : '<div class="box ai-err">Pour utiliser l\'IA, ajoutez d\'abord votre clé API (Gemini ou Claude) dans les réglages. <button class="btn small" data-a="aiGoSettings">Ouvrir les réglages</button></div>') +
+    (AI.error ? '<div class="box ai-err">😕 ' + esc(AI.error) + '</div>' : '') +
+    aiStep(1, 'theme', 'Le thème', 'Ex : Pokémon') +
+    aiStep(2, 'hero', 'Le héros', 'Ex : Pikachu, Salamèche', true) +
+    aiStep(3, 'place', 'Le lieu', 'Ex : au bord de la mer, dans la forêt', true) +
+    aiStep(4, 'object', 'L\'objet important', 'Ex : une Master Ball', true) +
+    '<div class="box ai-banner" id="aiPlan">' + esc(aiPlanText()) + '</div>' +
+    '<div class="box"><div class="h3">Options</div>' +
+    '<label class="f">Durée d\'écoute de chaque histoire</label>' + aiSelect('length', [['short', 'Courte (environ 2 minutes)'], ['medium', 'Moyenne (environ 5 minutes)'], ['long', 'Longue (environ 10 minutes)']]) +
+    '<label class="f">Ambiance</label>' + aiSelect('tone', [['doux', 'Douce, pour le coucher'], ['aventure', 'Aventure'], ['drole', 'Drôle'], ['magique', 'Magique et poétique']]) +
+    '<label class="f">Ranger dans l\'univers</label><select data-ai="folderId">' + S.folders.map(function (f) { return '<option value="' + f.id + '"' + (f.id === AI.folderId ? ' selected' : '') + '>' + esc(f.name) + '</option>'; }).join('') +
+    '<option value="__new"' + (AI.folderId === '__new' ? ' selected' : '') + '>➕ Nouvel univers « Créées avec l\'IA »</option></select>' +
+    (names ? '<label class="chk"><input type="checkbox" data-ai="useNames"' + (AI.useNames ? ' checked' : '') + '> Faire apparaître ' + esc(names) + ' dans l\'histoire' + (aiProv() === 'gemini' ? ' <span class="muted">(avec Gemini gratuit, ces prénoms peuvent être utilisés par Google)</span>' : '') + '</label>' : '') +
+    '<label class="f">Autre envie ? (facultatif)</label><textarea rows="2" data-ai="extra" placeholder="Ex : avec beaucoup de bruits d\'animaux, une morale sur le partage…">' + esc(AI.extra) + '</textarea></div>' +
+    '<div style="text-align:center;margin:10px 0 30px"><button class="btn primary big" data-a="aiGenerate">✨ Écrire l\'histoire</button></div></div></div>';
+}
+function aiPrompt() {
+  var s = S.settings, plan = AI.plan || aiPlan();
+  var tone = { doux: 'douce, apaisante et calme, idéale avant de dormir (la fin invite au repos)', aventure: 'pleine d\'aventure et de rebondissements, mais jamais effrayante', drole: 'drôle, avec des situations amusantes et des mots rigolos', magique: 'magique et poétique, pleine d\'émerveillement' }[AI.tone];
+  var n = plan.combos.length;
+  var lines = ['Crée une histoire audio pour mes enfants.', 'Thème : ' + (AI.theme.trim() || 'libre')];
+  plan.fixed.forEach(function (f) { lines.push(f.label + ' : ' + (f.value || 'libre')); });
+  lines.push('Ambiance : ' + tone + '.');
+  if (AI.useNames && (s.kidsNames || '').trim()) lines.push('Fais apparaître ' + s.kidsNames.trim() + ' comme personnages (des amies du héros qui l\'aident).');
+  if (AI.extra.trim()) lines.push('Autre souhait : ' + AI.extra.trim());
+  lines.push('');
+  if (!plan.steps.length) {
+    lines.push('Écris UNE histoire complète (début, aventure, fin heureuse) d\'environ ' + plan.words + ' mots. Renvoie-la dans "stories" avec "index" 1, et laisse "options" vide.');
+  } else {
+    lines.push('Avant l\'écoute, l\'enfant fait ses choix (' + plan.steps.map(function (st) { return st.label.toLowerCase() + ' : ' + st.options.join(' ou '); }).join(' ; ') + '). Ensuite, l\'histoire correspondant à ses choix est racontée en entier, sans interruption.',
+      'Écris donc ' + n + ' versions de l\'histoire, une par combinaison ci-dessous. Chaque version est une histoire complète et autonome (début, aventure, fin heureuse) d\'environ ' + plan.words + ' mots, construite autour des éléments de sa combinaison. Elle ne pose aucune question à l\'enfant et ne mentionne pas les autres options.',
+      'Combinaisons :');
+    plan.combos.forEach(function (c, i) {
+      lines.push((i + 1) + '. ' + plan.steps.map(function (st, k) { return st.label + ' : ' + st.options[c[k]]; }).join(' ; '));
+    });
+    lines.push('', 'Dans "stories", renvoie exactement ' + n + ' éléments, avec "index" = le numéro de la combinaison et "text" = l\'histoire.',
+      'Dans "options", donne pour chacun de ces choix son "name" exact et un "emoji" qui l\'illustre : ' + [].concat.apply([], plan.steps.map(function (st) { return st.options; })).join(', ') + '.');
+  }
+  lines.push('Donne aussi un "title" court et joli pour l\'histoire et un "emoji" pour sa couverture.');
+  return lines.join('\n');
+}
+function aiSystem() {
+  return 'Tu es un auteur d\'histoires audio pour jeunes enfants. Tes textes sont lus à voix haute par une synthèse vocale française à des enfants de ' + (S.settings.kidsAge || '5') + ' ans.\n' +
+    'Écris en français simple, chaleureux et vivant, avec des phrases courtes faciles à suivre à l\'oreille. Des dialogues sont bienvenus (avec des guillemets « »).\n' +
+    'Le contenu doit convenir à de jeunes enfants : aucune violence, rien d\'effrayant ni de triste, pas de méchant cruel ; les difficultés se résolvent par l\'entraide, la gentillesse ou l\'astuce, et chaque fin est heureuse et rassurante.\n' +
+    'Le champ "text" ne contient que la narration à lire : pas de titre, pas d\'emoji, pas de liste, pas de markdown, pas d\'indication de mise en scène.\n' +
+    'Pour que la voix française prononce bien, écris les mots et noms anglais ou inventés avec l\'orthographe française habituelle et ses accents (par exemple Pokéball, Pokémon), et n\'emploie pas de sigles ni d\'abréviations.';
+}
+function aiApiError(status, j) {
+  var msg = (j && j.error && j.error.message) || '';
+  var gem = S.settings.aiProvider === 'gemini';
+  if (status === 401 || status === 403 || /API[_ ]KEY/i.test(msg)) return 'La clé API est refusée. Vérifiez-la dans Réglages.';
+  if (/credit/i.test(msg)) return 'Le crédit de votre compte Claude est épuisé. Ajoutez du crédit sur platform.claude.com (Billing).';
+  if (status === 429) return gem ? 'Limite gratuite de Gemini atteinte pour le moment. Réessayez plus tard (le quota quotidien se remet à zéro chaque nuit).' : 'Trop de demandes. Réessayez dans une minute.';
+  if (status === 529 || status === 503) return 'Le service est très demandé en ce moment. Réessayez dans une minute.';
+  if (status === 404 && gem) return 'Modèle Gemini introuvable (« ' + S.settings.geminiModel + ' »). Vérifiez son nom dans Réglages.';
+  return 'Erreur ' + status + (msg ? ' : ' + msg : '');
+}
+// Dans une page Claude, les appels directs à Gemini ou à l'API sont bloqués : on passe par le compte Claude de la personne.
+function aiProv() { return IN_CLAUDE ? 'claudeapp' : S.settings.aiProvider; }
+function callClaudeApp(signal) {
+  return window.claude.use('sample').then(function (sample) {
+    if (!sample) throw new Error('L\'IA de Claude n\'est pas disponible dans cette vue.');
+    var input = aiSystem() + '\n\n' + aiPrompt() + '\n\n' + AI_FORMAT_HINT;
+    var opts = { cache: false }; if (signal) opts.signal = signal;
+    return sample.json(input, opts);
+  }).catch(function (e) {
+    if (e instanceof Error) throw e;
+    var c = e && e.code;
+    if (c === 'cancelled') { var a = new Error(''); a.name = 'AbortError'; throw a; }
+    throw new Error({
+      not_granted: 'L\'accès à Claude a été refusé. Rechargez la page pour qu\'il vous soit redemandé.',
+      sampling_disabled: 'Claude n\'est pas disponible pour ce compte.',
+      rate_limited: 'Limite d\'utilisation de Claude atteinte pour le moment. Réessayez plus tard.',
+      session_expired: 'Reconnectez-vous à Claude, puis réessayez.',
+      refused: 'L\'IA n\'a pas voulu écrire cette histoire. Essayez de reformuler vos choix.',
+      invalid_json: 'Réponse illisible ou trop longue. Réessayez, ou choisissez une durée plus courte.',
+      prompt_too_large: 'Demande trop longue : raccourcissez le champ « Autre envie ».'
+    }[c] || 'Le service n\'a pas répondu. Réessayez dans un instant.');
+  });
+}
+function aiKeyOk() { if (aiProv() === 'claudeapp') return true; return S.settings.aiProvider === 'gemini' ?!!(S.settings.geminiKey || '').trim() : !!(S.settings.aiKey || '').trim(); }
+function aiFetchJSON(url, opts) {
+  return fetch(url, opts).then(function (r) {
+    return r.json().catch(function () { return null; }).then(function (j) {
+      if (!r.ok) { var e = new Error(aiApiError(r.status, j)); e.status = r.status; e.raw = (j && j.error && j.error.message) || ''; throw e; }
+      return j;
+    });
+  });
+}
+function aiParse(txt) {
+  txt = String(txt || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  try { return JSON.parse(txt); } catch (e) {
+    var a = txt.indexOf('{'), b = txt.lastIndexOf('}');
+    if (a >= 0 && b > a) { try { return JSON.parse(txt.slice(a, b + 1)); } catch (e2) {} }
+    throw new Error('Réponse illisible, réessayez.');
+  }
+}
+// Gemini (API generateContent de Google)
+function stripAdditional(o) {
+  if (Array.isArray(o)) return o.map(stripAdditional);
+  if (o && typeof o === 'object') { var r = {}; Object.keys(o).forEach(function (k) { if (k !== 'additionalProperties') r[k] = stripAdditional(o[k]); }); return r; }
+  return o;
+}
+function callGemini(signal) {
+  var model = (S.settings.geminiModel || 'gemini-3.8-flash').trim();
+  var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
+  function send(withSchema) {
+    var gc = { responseMimeType: 'application/json', maxOutputTokens: 32000 };
+    if (withSchema) gc.responseJsonSchema = stripAdditional(AI_SCHEMA);
+    var opts = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': S.settings.geminiKey.trim() },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: aiSystem() }] },
+        contents: [{ role: 'user', parts: [{ text: aiPrompt() + '\n\n' + AI_FORMAT_HINT }] }],
+        generationConfig: gc
+      })
+    };
+    if (signal) opts.signal = signal;
+    return aiFetchJSON(url, opts);
+  }
+  // Si le schéma JSON est refusé par ce modèle, on réessaie sans (la consigne décrit déjà le format).
+  return send(true).catch(function (e) {
+    if (e.status === 400 && /schema|responseJsonSchema|Unknown name/i.test(e.raw)) return send(false);
+    throw e;
+  }).then(function (j) {
+    if (j.promptFeedback && j.promptFeedback.blockReason) throw new Error('Gemini a refusé cette demande (' + j.promptFeedback.blockReason + '). Essayez de reformuler.');
+    var c = j.candidates && j.candidates[0];
+    if (!c) throw new Error('Gemini n\'a rien renvoyé, réessayez.');
+    if (c.finishReason === 'MAX_TOKENS') throw new Error('L\'histoire était trop longue et a été coupée. Essayez une durée plus courte.');
+    if (c.finishReason && c.finishReason !== 'STOP') throw new Error('Gemini a arrêté l\'écriture (' + c.finishReason + '). Essayez de reformuler.');
+    var parts = (c.content && c.content.parts) || [];
+    return aiParse(parts.filter(function (p) { return !p.thought && p.text; }).map(function (p) { return p.text; }).join(''));
+  });
+}
+// Claude (API Messages d'Anthropic)
+function callClaude(signal) {
+  var body = {
+    model: 'claude-opus-5-5',
+    max_tokens: 32000,
+    system: aiSystem(),
+    messages: [{ role: 'user', content: aiPrompt() }],
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: AI_SCHEMA } },
+    fallbacks: 'default'
+  };
+  var opts = {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': S.settings.aiKey.trim(),
+      'anthropic-version': '2026-10-21',
+      'anthropic-beta': 'server-side-fallback-2026-07-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify(body)
+  };
+  if (signal) opts.signal = signal;
+  return aiFetchJSON('https://api.anthropic.com/v1/messages', opts).then(function (j) {
+    if (j.stop_reason === 'refusal') throw new Error('L\'IA n\'a pas voulu écrire cette histoire. Essayez de reformuler vos choix.');
+    if (j.stop_reason === 'max_tokens') throw new Error('L\'histoire était trop longue et a été coupée. Essayez une durée plus courte.');
+    return aiParse((j.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join(''));
+  });
+}
+function aiGenerate() {
+  if (!aiKeyOk()) { toast('Ajoutez d\'abord votre clé API dans Réglages.'); return; }
+  if (!AI.theme.trim() && !AI.hero.trim()) { toast('Indiquez au moins un thème ou un héros.'); return; }
+  AI.plan = aiPlan();
+  if (AI.plan.combos.length > AI_MAX_COMBOS) { toast('Trop de combinaisons (maximum ' + AI_MAX_COMBOS + ') : retirez quelques réponses.', 4000); return; }
+  AI.busy = true; AI.error = ''; AI.t0 = Date.now(); renderAI();
+  var ctrl = window.AbortController ? new AbortController() : null; AI.ctrl = ctrl;
+  var prov = aiProv(), call = prov === 'claudeapp' ? callClaudeApp : prov === 'gemini' ? callGemini : callClaude;
+  call(ctrl && ctrl.signal).then(function (res) {
+    if (AI.ctrl !== ctrl) return; // annulé entre-temps
+    if (!res || !res.stories || !res.stories.length) throw new Error('L\'histoire reçue est vide, réessayez.');
+    if (res.stories.length < AI.plan.combos.length) throw new Error('L\'IA n\'a pas écrit toutes les versions (' + res.stories.length + ' sur ' + AI.plan.combos.length + '). Réessayez, ou choisissez une durée plus courte.');
+    return aiFinish(res);
+  }).catch(function (e) {
+    if (AI.ctrl !== ctrl) return;
+    AI.busy = false; AI.ctrl = null;
+    AI.error = e && e.name === 'AbortError' ? '' : (e instanceof TypeError ? 'Impossible de joindre le service. La tablette est-elle connectée à Internet ?' : (e && e.message) || String(e));
+    renderAI();
+  });
+}
+function aiCleanEmoji(e, def) { e = String(e || '').trim(); return e && e.length <= 12 ? e : def; }
+// Construit l'arbre : questions au début (une par étape choisie), puis une histoire complète au bout de chaque chemin.
+function aiToStory(res, fid) {
+  var plan = AI.plan, nodes = {};
+  var emo = {}; (res.options || []).forEach(function (o) { if (o && o.name) emo[String(o.name).trim().toLowerCase()] = o.emoji; });
+  function storyText(i) {
+    var s = res.stories.filter(function (x) { return x && x.index === i + 1; })[0] || res.stories[i];
+    return String((s && s.text) || '').trim();
+  }
+  function comboIndex(choice) { // même ordre que plan.combos (la dernière étape varie le plus vite)
+    var idx = 0; plan.steps.forEach(function (st, k) { idx = idx * st.options.length + choice[k]; }); return idx;
+  }
+  function build(k, choice, title) {
+    var id = uid(), n = newNode(id); nodes[id] = n; n.mode = 'tts';
+    if (title) { n.title = title; n.art = { emoji: aiCleanEmoji(emo[title.toLowerCase()], '⭐') }; }
+    if (k < plan.steps.length) {
+      n.text = plan.steps[k].question;
+      plan.steps[k].options.forEach(function (o, i) { n.children.push(build(k + 1, choice.concat([i]), o)); });
+    } else n.text = storyText(comboIndex(choice));
+    return id;
+  }
+  var rid = build(0, [], '');
+  return { id: uid(), folderId: fid, title: String(res.title || '').trim() || 'Mon histoire', art: { emoji: aiCleanEmoji(res.emoji, '📖') }, order: storiesOf(fid).length, rootId: rid, nodes: nodes };
+}
+function aiFinish(res) {
+  var make = Promise.resolve(AI.folderId);
+  if (AI.folderId === '__new' || !folderOf(AI.folderId)) {
+    var f = { id: uid(), name: 'Créées avec l\'IA', art: { emoji: '✨' }, color: '#B39DFF', order: S.folders.length };
+    make = dbPut('folders', f.id, f).then(loadAll).then(function () { AI.folderId = f.id; return f.id; });
+  }
+  return make.then(function (fid) {
+    AI.busy = false; AI.ctrl = null; clearInterval(AI.timer);
+    E = { story: aiToStory(res, fid), isNew: true, pending: {}, dirty: true, ai: true };
+    go('editor');
+    toast('Histoire écrite ✔ Relisez-la avant d\'enregistrer.', 4000);
+  });
+}
+
+/* ----- Déplacer ----- */
+function move(list, id, d, store) {
+  var i = list.map(function (x) { return x.id; }).indexOf(id), j = i + d;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  var t = list[i]; list[i] = list[j]; list[j] = t;
+  Promise.all(list.map(function (x, k) { x.order = k; return dbPut(store, x.id, x); })).then(loadAll).then(renderParent);
+}
+
+/* ----- Ajout groupé de MP3 ----- */
+function bulkMp3(fid) {
+  pickFiles('audio/*', true).then(function (files) {
+    if (!files.length) return;
+    var base = storiesOf(fid).length, done = 0;
+    toast('Ajout de ' + files.length + ' fichier(s)…', 60000);
+    return files.reduce(function (p, file, i) {
+      return p.then(function () {
+        var r = uid(), key = uid(), nodes = {};
+        nodes[r] = Object.assign(newNode(r), { mode: 'mp3', audioKey: key, audioName: file.name + ' (' + fmtSize(file.size) + ')' });
+        var title = file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\d+\s*[-.]\s*/, '').trim();
+        var st = { id: uid(), folderId: fid, title: title || 'Histoire', art: { emoji: EMOJIS[(base + i) % EMOJIS.length] }, order: base + i, rootId: r, nodes: nodes };
+        return putBlob(key, file).then(function () { return dbPut('stories', st.id, st); }).then(function () { done++; toast(done + ' / ' + files.length + ' ajouté(s)…', 60000); });
+      });
+    }, Promise.resolve()).then(loadAll).then(function () { toast(done + ' histoire(s) ajoutée(s) ✔ Vous pouvez changer leurs images.'); renderParent(); });
+  }).catch(function (e) { toast('Erreur : ' + (e && e.message || e), 6000); });
+}
+
+/* ----- Sauvegarde ----- */
+function exportAll() {
+  toast('Préparation du fichier…', 60000);
+  if (IN_CLAUDE) return exportJSON();
+  dbAll('blobs').then(function (recs) {
+    var metas = [], parts = [], off = 0;
+    recs.forEach(function (r) { var b = asBlob(r.value); if (!b) return; metas.push({ key: r.key, type: b.type, offset: off, size: b.size }); parts.push(b); off += b.size; });
+    var settings = Object.assign({}, S.settings); delete settings.aiKey; delete settings.geminiKey; // les clés ne quittent jamais l'appareil
+    var header = { app: 'boite-histoires', v: 1, date: new Date().toISOString(), folders: S.folders, stories: S.stories, settings: settings, blobs: metas };
+    var hb = new TextEncoder().encode(JSON.stringify(header));
+    var lb = new ArrayBuffer(4); new DataView(lb).setUint32(0, hb.length);
+    var file = new Blob([new TextEncoder().encode('BAH1'), lb, hb].concat(parts), { type: 'application/octet-stream' });
+    var d = new Date(), name = 'histoires-' + d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + '.histoires';
+    download(file, name);
+    toast('Fichier « ' + name + ' » créé (' + fmtSize(file.size) + ')', 5000);
+  }).catch(function (e) { toast('Erreur : ' + (e && e.message || e), 6000); });
+}
+// Variante JSON de la sauvegarde (dans une page Claude, seuls certains types de fichiers peuvent être enregistrés).
+function exportJSON() {
+  dbAll('blobs').then(function (recs) {
+    var list = recs.map(function (r) { return { key: r.key, b: asBlob(r.value) }; }).filter(function (x) { return x.b; });
+    return Promise.all(list.map(function (x) { return blobToDataURL(x.b).then(function (u) { return { key: x.key, type: x.b.type, data: u }; }); }));
+  }).then(function (blobs) {
+    var settings = Object.assign({}, S.settings); delete settings.aiKey; delete settings.geminiKey;
+    var json = JSON.stringify({ app: 'boite-histoires', v: 1, date: new Date().toISOString(), folders: S.folders, stories: S.stories, settings: settings, blobs: blobs });
+    var d = new Date(), name = 'histoires-' + d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + '.json';
+    download(new Blob([json], { type: 'application/json' }), name);
+  }).catch(function (e) { toast('Erreur : ' + (e && e.message || e), 6000); });
+}
+function importJSON(file) {
+  return readText(file).then(function (txt) {
+    var h = JSON.parse(txt);
+    if (!h || h.app !== 'boite-histoires') throw new Error('ce n\'est pas une sauvegarde de la Boîte à histoires');
+    return Promise.all((h.blobs || []).map(function (m) { return putBlob(m.key, b64ToBlob(m.data, m.type)); })).then(function () {
+      return Promise.all(h.folders.map(function (f) { return dbPut('folders', f.id, f); }).concat(h.stories.map(function (s) { return dbPut('stories', s.id, s); })));
+    }).then(loadAll).then(function () { toast('Import terminé ✔ ' + h.stories.length + ' histoire(s)'); renderParent(); });
+  });
+}
+function importFile() {
+  pickFiles('', false).then(function (files) {
+    var file = files[0]; if (!file) return;
+    toast('Lecture du fichier…', 60000);
+    var header, base;
+    return readAB(file.slice(0, 8)).then(function (ab) {
+      if (new Uint8Array(ab)[0] === 123) { header = null; throw { json: true }; } // « { » : sauvegarde JSON
+      if (new TextDecoder().decode(new Uint8Array(ab, 0, 4)) !== 'BAH1') throw new Error('ce n\'est pas un fichier .histoires');
+      var len = new DataView(ab).getUint32(4); base = 8 + len;
+      return readText(file.slice(8, base));
+    }).then(function (txt) {
+      header = JSON.parse(txt);
+      var n = 0;
+      return header.blobs.reduce(function (p, m) {
+        return p.then(function () {
+          return readAB(file.slice(base + m.offset, base + m.offset + m.size)).then(function (ab) {
+            n++; toast('Import des sons : ' + n + ' / ' + header.blobs.length, 60000);
+            return putBlob(m.key, new Blob([ab], { type: m.type }));
+          });
+        });
+      }, Promise.resolve());
+    }).then(function () {
+      return Promise.all(header.folders.map(function (f) { return dbPut('folders', f.id, f); }).concat(header.stories.map(function (s) { return dbPut('stories', s.id, s); })));
+    }).then(loadAll).then(function () { toast('Import terminé ✔ ' + header.stories.length + ' histoire(s)'); renderParent(); })
+      .catch(function (e) { if (e && e.json) return importJSON(file); throw e; });
+  }).catch(function (e) { toast('Import impossible : ' + (e && e.message || e), 6000); });
+}
+function wipe() {
+  askConfirm('Effacer TOUS les univers, histoires et sons de cet appareil ? C\'est définitif (pensez à exporter avant).', 'Tout effacer').then(function (ok) {
+    if (!ok) return;
+    Promise.all([dbClear('folders'), dbClear('stories'), dbClear('blobs')]).then(loadAll).then(function () { toast('Tout a été effacé.'); renderParent(); });
+  });
+}
+
+/* =============== Actions (clics) =============== */
+var A = {
+  // enfants
+  openFolder: function (el) { var f = folderOf(el.dataset.id); kidTap(el.dataset.key, f.name, S.settings.announceTitles, function () { go('folder', { fid: f.id }); }); },
+  openStory: function (el) { var s = storyById(el.dataset.id); kidTap(el.dataset.key, s.title, S.settings.announceTitles, function () { startStory(s.id); }); },
+  kidHome: function () { go('home'); },
+  kidBack: function () { stopAll(); keepAwake(false); go('folder', { fid: P.story.folderId }); },
+  toggle: togglePlay,
+  replay: function () { if (screen.name === 'choices') { stopAll(); playQuestion(); } else playNode(P.nodeId); },
+  again: function () { startStory(P.story.id); },
+  dim: function () { var d = document.createElement('div'); d.className = 'dim'; d.textContent = 'Touche l\'écran pour rallumer'; d.onclick = function (e) { e.stopPropagation(); document.body.removeChild(d); }; document.body.appendChild(d); },
+  choice: function (el) {
+    var id = el.dataset.id, c = P.story.nodes[id];
+    if (S.settings.speakChoices && P.sel !== id) {
+      if (P.mode === 'question') stopAll(); // coupe la question pour annoncer le choix touché
+      P.sel = id;
+      Array.prototype.forEach.call(document.querySelectorAll('.card'), function (x) { x.classList.toggle('sel', x === el); });
+      document.getElementById('goBox').classList.remove('hidden');
+      speakShort(c.title);
+      return;
+    }
+    chooseOption(id);
+  },
+  choiceGo: function () { if (P.sel) chooseOption(P.sel); },
+  unsleep: function () { openGate('unsleep'); },
+  // verrou
+  gate: function () { openGate('parent'); },
+  gateBack: function () { go(screen.target === 'unsleep' ? 'sleep' : 'home'); },
+  gkey: function (el) {
+    var k = el.dataset.k;
+    if (k === '⌫') screen.val = screen.val.slice(0, -1);
+    else if (k === 'OK') {
+      if (parseInt(screen.val, 10) === screen.a * screen.b) {
+        if (screen.target === 'unsleep') { resetSleep(); go('home'); }
+        else { stopAll(); go('parent', { tab: 'stories' }); }
+        return;
+      }
+      screen.val = ''; toast('Ce n\'est pas ça 🙂');
+    } else if (screen.val.length < 3) screen.val += k;
+    document.getElementById('gval').textContent = screen.val;
+  },
+  // parents
+  exitParent: function () { stopPreview(); go('home'); },
+  tab: function (el) { go('parent', { tab: el.dataset.t }); },
+  newFolder: function () { openFolderModal(null); },
+  editFolder: function (el) { openFolderModal(el.dataset.id); },
+  closeModal: function () { M = null; renderModal(); },
+  folderColor: function (el) { M.obj.color = el.dataset.c; renderModal(); },
+  saveFolder: function () {
+    var f = M.obj; if (!f.name.trim()) f.name = 'Mon univers';
+    dbPut('folders', f.id, f).then(loadAll).then(function () { M = null; renderModal(); renderParent(); toast('Univers enregistré ✔'); });
+  },
+  deleteFolder: function () {
+    var f = M.obj, st = storiesOf(f.id);
+    askConfirm('Supprimer l\'univers « ' + f.name + ' »' + (st.length ? ' et ses ' + st.length + ' histoire(s)' : '') + ' ?', 'Supprimer').then(function (ok) {
+      if (!ok) return;
+      Promise.all(st.map(deleteStory)).then(function () { return dbDel('folders', f.id); }).then(loadAll).then(function () { M = null; renderModal(); renderParent(); toast('Univers supprimé.'); });
+    });
+  },
+  moveFolder: function (el) { move(S.folders.slice(), el.dataset.id, +el.dataset.d, 'folders'); },
+  moveStory: function (el) { var s = storyById(el.dataset.id); move(storiesOf(s.folderId), s.id, +el.dataset.d, 'stories'); },
+  newStory: function (el) { openEditor(null, el.dataset.id); },
+  editStory: function (el) { openEditor(el.dataset.id); },
+  bulkMp3: function (el) { bulkMp3(el.dataset.id); },
+  testVoice: function (el) {
+    var g = el && el.dataset.g || null, txt = 'Bonjour les filles ! Voici la voix qui va vous raconter des histoires.';
+    P.vpick = Math.floor(Math.random() * 1000);
+    if (useCT()) { ctSay(txt, g); return; }
+    if (window.speechSynthesis) {
+      speechSynthesis.cancel(); var u = makeUtter(txt, g); speechSynthesis.speak(u);
+      if (g) toast('Voix ' + (g === 'f' ? 'féminine' : 'masculine') + ' : ' + (u.voice ? u.voice.name : 'voix par défaut') + (Math.abs(u.pitch - S.settings.pitch) > 0.01 ? ' (hauteur modifiée)' : ''), 3500);
+    }
+  },
+  exportAll: exportAll, importFile: importFile, wipe: wipe,
+  // IA
+  aiOpen: aiOpen,
+  aiBack: function () {
+    function back() { if (AI.ctrl && AI.ctrl.abort) AI.ctrl.abort(); AI.ctrl = null; AI.busy = false; clearInterval(AI.timer); go('parent', { tab: 'stories' }); }
+    if (AI.busy) askConfirm('Annuler l\'écriture en cours ?', 'Annuler l\'écriture').then(function (ok) { if (ok) back(); }); else back();
+  },
+  aiCancel: function () { if (AI.ctrl && AI.ctrl.abort) AI.ctrl.abort(); AI.ctrl = null; AI.busy = false; renderAI(); },
+  aiChip: function (el) {
+    var k = el.dataset.k, v = el.dataset.v, cur = aiSplit(AI[k]);
+    if (k === 'theme') AI[k] = v; // un seul thème
+    else { // les autres étapes s'additionnent : plusieurs réponses = l'enfant choisit
+      var low = cur.map(function (x) { return x.toLowerCase(); }), at = low.indexOf(v.toLowerCase());
+      if (at >= 0) cur.splice(at, 1); else cur.push(v);
+      AI[k] = cur.join(', ');
+    }
+    var i = document.querySelector('[data-ai="' + k + '"]'); if (i) i.value = AI[k];
+    aiUpdatePlan();
+  },
+  aiGenerate: aiGenerate,
+  aiGoSettings: function () { go('parent', { tab: 'settings' }); setTimeout(function () { var b = document.getElementById('aiSettings'); if (b) b.scrollIntoView(); }, 50); },
+  // images
+  artEmoji: function (el) { var a = artObj(el.dataset.t); a.emoji = el.dataset.e; delete a.img; rerenderFor(el.dataset.t); },
+  artClear: function (el) { var a = artObj(el.dataset.t); delete a.img; rerenderFor(el.dataset.t); },
+  artPhoto: function (el) {
+    var t = el.dataset.t;
+    pickFiles('image/*').then(function (f) { if (!f[0]) return; return resizeImage(f[0], 480).then(function (url) { artObj(t).img = url; rerenderFor(t); }); })
+      .catch(function () { toast('Image illisible.'); });
+  },
+  // éditeur
+  editorBack: leaveEditor,
+  editorSave: saveEditor,
+  nodeMode: function (el) { E.story.nodes[el.dataset.id].mode = el.dataset.m; E.dirty = true; renderEditor(); },
+  nodeAudio: function (el) {
+    var n = E.story.nodes[el.dataset.id];
+    pickFiles('audio/*').then(function (f) {
+      if (!f[0]) return; var key = uid(); E.pending[key] = f[0];
+      n.audioKey = key; n.audioName = f[0].name + ' (' + fmtSize(f[0].size) + ')'; E.dirty = true; renderEditor();
+    });
+  },
+  addChild: function (el) {
+    var p = E.story.nodes[el.dataset.id], id = uid(), c = newNode(id);
+    if (!p.children.length && (p.audioKey || (p.text || '').trim())) {
+      // Le passage devient une question : son histoire passe dans le premier choix.
+      c.mode = p.mode; c.text = p.text; c.audioKey = p.audioKey; c.audioName = p.audioName;
+      p.mode = 'tts'; p.text = 'Que choisis-tu ?'; p.audioKey = null; p.audioName = '';
+      toast('L\'histoire a été déplacée dans le choix 1. Ce passage est maintenant une question.', 4500);
+    } else if (!p.children.length) { p.mode = 'tts'; if (!(p.text || '').trim()) p.text = 'Que choisis-tu ?'; }
+    E.story.nodes[id] = c; p.children.push(id); E.dirty = true; renderEditor();
+  },
+  dupNode: function (el) {
+    var id = el.dataset.id, par = parentOf(id); if (!par) return;
+    function copy(nid) { var o = clone(E.story.nodes[nid]), nn = uid(); o.id = nn; o.children = o.children.map(copy); E.story.nodes[nn] = o; return nn; }
+    var cp = copy(id), ch = E.story.nodes[par].children; ch.splice(ch.indexOf(id) + 1, 0, cp);
+    E.dirty = true; renderEditor(); toast('Choix dupliqué (avec tout ce qu\'il contient).');
+  },
+  delNode: function (el) {
+    var id = el.dataset.id;
+    askConfirm('Supprimer ce choix et tout ce qu\'il contient ?', 'Supprimer').then(function (ok) {
+      if (!ok) return;
+      var p = parentOf(id); if (p) { var ch = E.story.nodes[p].children; ch.splice(ch.indexOf(id), 1); }
+      removeSubtree(id); E.dirty = true; renderEditor();
+    });
+  },
+  preview: function (el) { preview(el.dataset.id); },
+  stopPreview: stopPreview,
+  ambPreview: ambPreview,
+  testPron: function () { // lit chaque mot de la liste tel qu'il est écrit (la correction s'applique à la lecture)
+    var words = (S.settings.pron || '').split(/\n/).map(function (l) { var m = l.match(/^\s*(.+?)\s*(?:=|→|->|:)/); return m && m[1]; }).filter(Boolean);
+    if (!words.length) { toast('La liste est vide.'); return; }
+    var txt = words.join(', ') + '.';
+    if (useCT()) { ctSay(txt, null); return; }
+    if (window.speechSynthesis) { speechSynthesis.cancel(); speechSynthesis.speak(makeUtter(txt, S.settings.voiceMode === 'random' ? 'f' : null)); }
+  },
+  testAmb: function (el) { // écoute de 15 secondes (toucher à nouveau pour couper)
+    var k = el.dataset.k; clearTimeout(BG.testT); if (BG.kind === k) { bgStop(0.3); return; }
+    bgStart(k); BG.testT = setTimeout(function () { if (BG.kind === k && !P.mode) bgStop(1.5); }, 15000);
+  },
+  deleteStory: function () {
+    var s = storyById(E.story.id); if (!s) return;
+    askConfirm('Supprimer l\'histoire « ' + s.title + ' » ?', 'Supprimer').then(function (ok) {
+      if (!ok) return;
+      deleteStory(s).then(loadAll).then(function () { E = null; toast('Histoire supprimée.'); go('parent', { tab: 'stories' }); });
+    });
+  }
+};
+document.addEventListener('click', function (e) {
+  if (isKidScreen()) goFullscreen();
+  var el = e.target.closest ? e.target.closest('[data-a]') : null;
+  if (!el) return;
+  var fn = A[el.dataset.a]; if (fn) { e.preventDefault(); fn(el, e); }
+});
+function onField(e) {
+  var t = e.target, d = t.dataset;
+  if (d.set) {
+    var v = t.type === 'checkbox' ? t.checked : (d.num ? parseFloat(t.value) : t.value);
+    S.settings[d.set] = v; saveSettings();
+    var o = document.querySelector('[data-out="' + d.set + '"]'); if (o) o.textContent = fmtSetting(d.set, v);
+    if (d.set === 'sleepMin') resetSleep();
+    if (d.set === 'aiProvider' || d.set === 'voiceMode') renderParent();
+    if ((d.set === 'bgVolume' || d.set === 'maxVolume') && BG.master) { try { BG.master.gain.setTargetAtTime(bgLevel(), BG.ctx.currentTime, 0.1); } catch (er) {} }
+    return;
+  }
+  if (d.mf && M) { M.obj[d.mf] = t.value; return; }
+  if (d.ai) { AI[d.ai] = t.type === 'checkbox' ? t.checked : t.value; aiUpdatePlan(); return; }
+  if (E && screen.name === 'editor') {
+    if (d.f) { E.story[d.f] = t.value; E.dirty = true; if (d.f === 'folderId') renderEditor(); }
+    else if (d.n) { E.story.nodes[d.n][d.k] = t.value; E.dirty = true; }
+  }
+}
+document.addEventListener('input', onField);
+document.addEventListener('change', function (e) { if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox') onField(e); });
+document.addEventListener('contextmenu', function (e) { if (isKidScreen()) e.preventDefault(); });
+
+/* =============== Démarrage =============== */
+function fatal(msg) {
+  app.innerHTML = '<div class="err"><h2>😕 Impossible de démarrer</h2><p>' + msg + '</p><p>Ouvrez l\'application depuis son adresse web (https://…) dans Google Chrome, et non comme un fichier local. Voir le guide d\'installation.</p></div>';
+}
+if (!window.indexedDB) { fatal('Ce navigateur ne permet pas d\'enregistrer des données.'); return; }
+openDB().then(loadAll).then(function () {
+  if (!S.settings.seeded && !S.folders.length) return seed();
+}).then(function () {
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+  go('home');
+}).catch(function (e) { fatal('Le stockage des histoires est bloqué (' + esc(e && e.message || e) + ').'); });
+
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  navigator.serviceWorker.register('sw.js').catch(function () {});
+}
+})();
+</script>
+</body>
+</html>
