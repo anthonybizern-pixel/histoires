@@ -46,7 +46,7 @@ L'application doit être ouverte **depuis une adresse web** (https://…) et non
 3. Choisissez un **fichier audio** ou écrivez un **texte**. Pour une histoire à choix, touchez **+ Ajouter un choix** : le passage devient une **question** courte (« Choisis ton héros ! »), et chaque choix contient soit une autre question, soit l'**histoire complète** racontée en entier. Le bouton **📋 Dupliquer** copie un choix avec tout son contenu, pratique pour reposer la même question dans chaque branche.
 4. Pour aller vite : **🎵 Ajouter plusieurs MP3 d'un coup** crée une histoire par fichier.
 
-**Images** : en plus des emojis, **📷 Choisir une image** permet d'utiliser n'importe quelle image du téléphone. Par exemple le logo d'un dessin animé préféré, enregistré depuis Google Images (appui long sur l'image → Télécharger). Les images restent uniquement sur la tablette. Une fois ajoutée, une image se retrouve dans **🖼️ Mes images**, pour la réutiliser sur n'importe quel univers, histoire ou choix, sans la rechercher à nouveau.
+**Images** : en plus des emojis, **🎨 Illustrations** propose 15 dessins faits pour l'appli (chiot secouriste, camion de pompiers, dragon, licorne, fusée, château, dinosaure…). **📷 Choisir une image** permet d'utiliser n'importe quelle image du téléphone. Par exemple le logo d'un dessin animé préféré, enregistré depuis Google Images (appui long sur l'image → Télécharger). Les images restent uniquement sur la tablette. Une fois ajoutée, une image se retrouve dans **🖼️ Mes images**, pour la réutiliser sur n'importe quel univers, histoire ou choix, sans la rechercher à nouveau.
 
 **Astuce voix** : enregistrez-vous (ou les grands-parents !) avec l'application Enregistreur du téléphone, puis importez le fichier dans un passage.
 
