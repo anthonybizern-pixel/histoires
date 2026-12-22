@@ -1160,7 +1160,11 @@ function tabSettings() {
     '<label class="f">Service d\'IA</label><select data-set="aiProvider"><option value="gemini"' + (s.aiProvider === 'gemini' ? ' selected' : '') + '>Google Gemini (offre gratuite possible)</option><option value="claude"' + (s.aiProvider === 'claude' ? ' selected' : '') + '>Claude (Anthropic, payant)</option></select>' +
     (s.aiProvider === 'gemini' ?
       '<label class="f">Clé API Gemini</label><input type="password" data-set="geminiKey" value="' + esc(s.geminiKey) + '" placeholder="AIza…" autocomplete="off">' +
-      '<label class="f">Modèle Gemini</label><input type="text" data-set="geminiModel" value="' + esc(s.geminiModel) + '" placeholder="gemini-3.8-flash">' +
+      '<label class="f">Modèle Gemini préféré</label><select data-set="geminiModel">' +
+      [['gemini-3.8-flash', 'Gemini 3.8 Flash – meilleure écriture'], ['gemini-3.6-flash', 'Gemini 3.6 Flash'], ['gemini-helium', 'Gemini Helium (récent, rapide)'], ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite – le plus léger']]
+        .concat(GEM_TEXT_MODELS.indexOf(s.geminiModel) >= 0 ? [] : [[s.geminiModel, s.geminiModel]])
+        .map(function (m) { return '<option value="' + esc(m[0]) + '"' + (m[0] === s.geminiModel ? ' selected' : '') + '>' + esc(m[1]) + '</option>'; }).join('') + '</select>' +
+      '<div class="muted">S\'il est surchargé ou à sa limite du jour, l\'appli réessaie puis passe toute seule aux autres modèles gratuits.</div>' +
       '<div class="muted">Clé à créer sur <b>aistudio.google.com</b> (Get API key). Avec l\'offre gratuite, Google peut utiliser vos demandes pour améliorer ses produits : évitez d\'y mettre des informations personnelles. Le nombre d\'histoires gratuites par jour est limité (voir aistudio.google.com/rate-limit).</div>'
     :
       '<label class="f">Clé API Claude</label><input type="password" data-set="aiKey" value="' + esc(s.aiKey) + '" placeholder="sk-ant-…" autocomplete="off">' +
@@ -1420,7 +1424,7 @@ function renderAI() {
   var head = '<div class="parent"><div class="p-head"><button class="btn" data-a="aiBack">⬅ Retour</button><b>✨ Créer une histoire avec l\'IA</b></div><div class="p-body">';
   if (AI.busy) {
     app.innerHTML = head + '<div class="box ai-busy"><div class="big">✨</div><div class="h3" style="margin-top:14px">L\'IA écrit votre histoire…</div>' +
-      '<p class="muted">Cela prend en général entre 30 secondes et 2 minutes. <span id="aiTime"></span></p><button class="btn" data-a="aiCancel">Annuler</button></div></div></div>';
+      '<p class="muted">Cela prend en général entre 30 secondes et 2 minutes. <span id="aiTime"></span></p><p class="muted" id="aiStatus">' + esc(AI.status || '') + '</p><button class="btn" data-a="aiCancel">Annuler</button></div></div></div>';
     AI.timer = setInterval(function () { var el = document.getElementById('aiTime'); if (el) el.textContent = '(' + Math.round((Date.now() - AI.t0) / 1000) + ' s)'; else clearInterval(AI.timer); }, 1000);
     return;
   }
@@ -1530,10 +1534,45 @@ function stripAdditional(o) {
   if (o && typeof o === 'object') { var r = {}; Object.keys(o).forEach(function (k) { if (k !== 'additionalProperties') r[k] = stripAdditional(o[k]); }); return r; }
   return o;
 }
+// Modèles de texte gratuits essayés dans l'ordre si le premier est surchargé ou à sa limite du jour.
+var GEM_TEXT_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-helium', 'gemini-3.5-flash-lite'];
+function aiStatus(t) { AI.status = t; var el = document.getElementById('aiStatus'); if (el) el.textContent = t; }
+function sleepMs(ms, signal) {
+  return new Promise(function (res, rej) {
+    var t = setTimeout(res, ms);
+    if (signal) signal.addEventListener('abort', function () { clearTimeout(t); var e = new Error('annulé'); e.name = 'AbortError'; rej(e); });
+  });
+}
 function callGemini(signal) {
-  var model = (S.settings.geminiModel || 'gemini-3.8-flash').trim();
-  var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
-  function send(withSchema) {
+  var first = (S.settings.geminiModel || GEM_TEXT_MODELS[0]).trim();
+  var models = [first].concat(GEM_TEXT_MODELS.filter(function (m) { return m !== first; }));
+  var log = []; // ce qui s'est passé, pour le message final
+  function tryModel(mi, attempt) {
+    var model = models[mi];
+    aiStatus(mi || attempt ? 'Essai ' + (attempt + 1) + ' avec ' + model + '…' : '');
+    return send(model, true).catch(function (e) {
+      if (e && e.name === 'AbortError') throw e;
+      var st = e.status, q = quotaInfo(e);
+      var transient = st === 500 || st === 502 || st === 503 || st === 504 || st === 529 || st === 408 || (st === 429 && !(q && q.daily));
+      var gone = st === 404 || (st === 429 && q && q.daily);
+      log.push(model + ' : ' + (st ? 'erreur ' + st : 'réseau') + (e.raw ? ' (' + e.raw.slice(0, 120) + ')' : ''));
+      if (transient && attempt < 2) { // attente croissante : 3 s, puis 10 s (ou le délai demandé par Google)
+        var wait = (q && q.wait) ? Math.min(60, q.wait + 1) : (attempt ? 10 : 3);
+        aiStatus('Gemini est surchargé, nouvel essai dans ' + Math.round(wait) + ' s…');
+        return sleepMs(wait * 1000, signal).then(function () { return tryModel(mi, attempt + 1); });
+      }
+      if ((transient || gone) && mi + 1 < models.length) return tryModel(mi + 1, 0); // modèle suivant
+      if (transient || gone) {
+        var err = new Error((st === 429 ? 'Limite gratuite de Gemini atteinte sur tous les modèles' : 'Gemini est indisponible sur tous les modèles essayés') +
+          '. Réessayez plus tard (les limites du jour se remettent à zéro vers 9 h, heure de Paris). Détail : ' + log.join(' ; '));
+        err.status = st; throw err;
+      }
+      if (e.raw && e.message.indexOf(e.raw) < 0) e.message += ' (Google : ' + e.raw.slice(0, 200) + ')';
+      throw e;
+    }).then(function (j) { j.__model = model; return j; });
+  }
+  function send(model, withSchema) {
+    var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
     var gc = { responseMimeType: 'application/json', maxOutputTokens: 32000 };
     if (withSchema) gc.responseJsonSchema = stripAdditional(AI_SCHEMA);
     var opts = {
@@ -1546,13 +1585,14 @@ function callGemini(signal) {
       })
     };
     if (signal) opts.signal = signal;
-    return aiFetchJSON(url, opts);
+    // Si le schéma JSON est refusé par ce modèle, on réessaie sans (la consigne décrit déjà le format).
+    return aiFetchJSON(url, opts).catch(function (e) {
+      if (withSchema && e.status === 400 && /schema|responseJsonSchema|Unknown name/i.test(e.raw)) return send(model, false);
+      throw e;
+    });
   }
-  // Si le schéma JSON est refusé par ce modèle, on réessaie sans (la consigne décrit déjà le format).
-  return send(true).catch(function (e) {
-    if (e.status === 400 && /schema|responseJsonSchema|Unknown name/i.test(e.raw)) return send(false);
-    throw e;
-  }).then(function (j) {
+  return tryModel(0, 0).then(function (j) {
+    if (j.__model !== first) toast('Histoire écrite avec ' + j.__model + ' (' + first + ' était indisponible).', 5000);
     if (j.promptFeedback && j.promptFeedback.blockReason) throw new Error('Gemini a refusé cette demande (' + j.promptFeedback.blockReason + '). Essayez de reformuler.');
     var c = j.candidates && j.candidates[0];
     if (!c) throw new Error('Gemini n\'a rien renvoyé, réessayez.');
@@ -1595,7 +1635,7 @@ function aiGenerate() {
   if (!AI.theme.trim() && !AI.hero.trim()) { toast('Indiquez au moins un thème ou un héros.'); return; }
   AI.plan = aiPlan();
   if (AI.plan.combos.length > AI_MAX_COMBOS) { toast('Trop de combinaisons (maximum ' + AI_MAX_COMBOS + ') : retirez quelques réponses.', 4000); return; }
-  AI.busy = true; AI.error = ''; AI.t0 = Date.now(); renderAI();
+  AI.busy = true; AI.error = ''; AI.status = ''; AI.t0 = Date.now(); renderAI();
   var ctrl = window.AbortController ? new AbortController() : null; AI.ctrl = ctrl;
   var prov = aiProv(), call = prov === 'claudeapp' ? callClaudeApp : prov === 'gemini' ? callGemini : callClaude;
   call(ctrl && ctrl.signal).then(function (res) {
