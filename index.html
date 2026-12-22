@@ -128,6 +128,9 @@ label.f{display:block;font-weight:800;margin:12px 0 5px;font-size:14px;color:#5a
 label.chk{display:flex;align-items:center;margin:10px 0;font-size:16px}
 label.chk input{width:22px;height:22px;margin-right:10px;flex:none}
 .emojis{margin-top:8px}
+.gallery{margin-top:8px;padding:8px;border-radius:12px;background:#f4f2ff;max-height:240px;overflow-y:auto}
+.gallery button{width:64px;height:64px;margin:3px;border-radius:12px;border:3px solid transparent;background-size:cover;background-position:center;background-color:#fff;cursor:pointer;vertical-align:top}
+.gallery button.on{border-color:var(--violet)}
 .emojis button{font-size:26px;background:none;border:2px solid transparent;border-radius:10px;padding:2px 4px;cursor:pointer;line-height:1.2}
 .emojis button.on{border-color:var(--violet);background:#ece8ff}
 .node{border-left:4px solid #c9bcff;padding-left:10px;margin:12px 0}
@@ -1210,7 +1213,7 @@ function tabHelp() {
 var M = null;
 function openFolderModal(fid) {
   var f = fid ? clone(folderOf(fid)) : { id: uid(), name: '', art: { emoji: '⭐' }, color: COLORS[S.folders.length % COLORS.length], order: S.folders.length };
-  M = { obj: f, isNew: !fid }; renderModal();
+  M = { obj: f, isNew: !fid }; GAL.open = null; renderModal();
 }
 function renderModal() {
   if (!M) { modalEl.className = 'hidden'; modalEl.innerHTML = ''; return; }
@@ -1222,10 +1225,29 @@ function renderModal() {
     '<div class="row" style="margin-top:16px">' + (M.isNew ? '' : '<button class="btn danger" data-a="deleteFolder">Supprimer</button>') + '<span class="sp"></span>' +
     '<button class="btn" data-a="closeModal">Annuler</button><button class="btn primary" data-a="saveFolder">Enregistrer</button></div></div></div>';
 }
+/* Galerie « Mes images » : toutes les images déjà ajoutées (univers, histoires, choix), pour les réutiliser. */
+var GAL = { open: null, list: [] };
+function myImages() {
+  var seen = {}, out = [];
+  function add(a) { if (a && a.img && !seen[a.img]) { seen[a.img] = 1; out.push(a.img); } }
+  S.folders.forEach(function (f) { add(f.art); });
+  S.stories.forEach(function (s) { add(s.art); Object.keys(s.nodes).forEach(function (k) { add(s.nodes[k].art); }); });
+  if (E) { add(E.story.art); Object.keys(E.story.nodes).forEach(function (k) { add(E.story.nodes[k].art); }); }
+  if (M && M.obj) add(M.obj.art);
+  return out;
+}
 function artPicker(target, art, color) {
+  var gal = '';
+  if (GAL.open === target) { // la galerie n'est affichée que pour le sélecteur ouvert (les images pèsent lourd)
+    GAL.list = myImages();
+    gal = '<div class="gallery">' + (GAL.list.length ? GAL.list.map(function (u, i) {
+      return '<button data-a="artPick" data-t="' + target + '" data-i="' + i + '" class="' + (art && art.img === u ? 'on' : '') + '" style="background-image:url(\'' + u + '\')"></button>';
+    }).join('') : '<div class="muted">Aucune image pour l\'instant : ajoutez-en avec « 📷 Choisir une image ».</div>') + '</div>';
+  }
   return '<div><div class="row"><div class="thumb big" style="' + artStyle(art, color) + '">' + thumbInner(art) + '</div><div>' +
     '<button class="btn small" data-a="artPhoto" data-t="' + target + '">📷 Choisir une image</button>' +
-    (art && art.img ? '<button class="btn small danger" data-a="artClear" data-t="' + target + '">Retirer l\'image</button>' : '') + '</div></div>' +
+    '<button class="btn small' + (GAL.open === target ? ' on' : '') + '" data-a="artGallery" data-t="' + target + '">🖼️ Mes images</button>' +
+    (art && art.img ? '<button class="btn small danger" data-a="artClear" data-t="' + target + '">Retirer l\'image</button>' : '') + '</div></div>' + gal +
     '<div class="emojis">' + EMOJIS.map(function (e) { return '<button data-a="artEmoji" data-t="' + target + '" data-e="' + e + '" class="' + (art && !art.img && art.emoji === e ? 'on' : '') + '">' + e + '</button>'; }).join('') + '</div></div>';
 }
 function artObj(t) {
@@ -1242,7 +1264,7 @@ function openEditor(sid, fid) {
   var st;
   if (sid) st = clone(storyById(sid));
   else { var r = uid(); st = { id: uid(), folderId: fid, title: '', art: { emoji: '📖' }, order: storiesOf(fid).length, rootId: r, nodes: {} }; st.nodes[r] = newNode(r); }
-  E = { story: st, isNew: !sid, pending: {}, dirty: false };
+  E = { story: st, isNew: !sid, pending: {}, dirty: false }; GAL.open = null;
   go('editor');
 }
 function renderEditor() {
@@ -1900,6 +1922,8 @@ var A = {
   aiGoSettings: function () { go('parent', { tab: 'settings' }); setTimeout(function () { var b = document.getElementById('aiSettings'); if (b) b.scrollIntoView(); }, 50); },
   // images
   artEmoji: function (el) { var a = artObj(el.dataset.t); a.emoji = el.dataset.e; delete a.img; rerenderFor(el.dataset.t); },
+  artGallery: function (el) { var t = el.dataset.t; GAL.open = GAL.open === t ? null : t; if (t === 'modal') renderModal(); else renderEditor(); }, // ouvrir la galerie ne modifie rien
+  artPick: function (el) { var t = el.dataset.t, u = GAL.list[+el.dataset.i]; if (!u) return; artObj(t).img = u; GAL.open = null; rerenderFor(t); },
   artClear: function (el) { var a = artObj(el.dataset.t); delete a.img; rerenderFor(el.dataset.t); },
   artPhoto: function (el) {
     var t = el.dataset.t;
