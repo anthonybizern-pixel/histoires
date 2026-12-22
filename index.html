@@ -1536,6 +1536,7 @@ function stripAdditional(o) {
 }
 // Modèles de texte gratuits essayés dans l'ordre si le premier est surchargé ou à sa limite du jour.
 var GEM_TEXT_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-helium', 'gemini-3.5-flash-lite'];
+var AI_TIMEOUT_S = 240; // une histoire prend en général moins de 2 minutes
 function aiStatus(t) { AI.status = t; var el = document.getElementById('aiStatus'); if (el) el.textContent = t; }
 function sleepMs(ms, signal) {
   return new Promise(function (res, rej) {
@@ -1549,14 +1550,15 @@ function callGemini(signal) {
   var log = []; // ce qui s'est passé, pour le message final
   function tryModel(mi, attempt) {
     var model = models[mi];
-    aiStatus(mi || attempt ? 'Essai ' + (attempt + 1) + ' avec ' + model + '…' : '');
+    aiStatus(mi || attempt ? 'Essai ' + (attempt + 1) + ' avec ' + model + '… (abandon et essai suivant si pas de réponse en ' + Math.round(AI_TIMEOUT_S / 60) + ' min)' : '');
     return send(model, true).catch(function (e) {
       if (e && e.name === 'AbortError') throw e;
       var st = e.status, q = quotaInfo(e);
       var transient = st === 500 || st === 502 || st === 503 || st === 504 || st === 529 || st === 408 || (st === 429 && !(q && q.daily));
       var gone = st === 404 || (st === 429 && q && q.daily);
       log.push(model + ' : ' + (st ? 'erreur ' + st : 'réseau') + (e.raw ? ' (' + e.raw.slice(0, 120) + ')' : ''));
-      if (transient && attempt < 2) { // attente croissante : 3 s, puis 10 s (ou le délai demandé par Google)
+      var hung = st === 504 && /^pas de réponse/.test(e.raw || ''); // bloqué : inutile d'attendre encore le même modèle
+      if (transient && attempt < 2 && !hung) { // attente croissante : 3 s, puis 10 s (ou le délai demandé par Google)
         var wait = (q && q.wait) ? Math.min(60, q.wait + 1) : (attempt ? 10 : 3);
         aiStatus('Gemini est surchargé, nouvel essai dans ' + Math.round(wait) + ' s…');
         return sleepMs(wait * 1000, signal).then(function () { return tryModel(mi, attempt + 1); });
@@ -1584,9 +1586,25 @@ function callGemini(signal) {
         generationConfig: gc
       })
     };
-    if (signal) opts.signal = signal;
+    // Délai maximal par demande : si Gemini ne répond pas, on abandonne cette demande et on réessaie
+    // (avant, une demande bloquée côté Google pouvait faire attendre sans fin).
+    var timedOut = false, ctl = window.AbortController ? new AbortController() : null, timer;
+    if (ctl) {
+      opts.signal = ctl.signal;
+      if (signal) { if (signal.aborted) ctl.abort(); else signal.addEventListener('abort', function () { ctl.abort(); }); }
+    }
+    var req = new Promise(function (res, rej) {
+      timer = setTimeout(function () {
+        timedOut = true; if (ctl) ctl.abort();
+        var e = new Error('Gemini n\'a pas répondu à temps.'); e.status = 504; e.raw = 'pas de réponse après ' + AI_TIMEOUT_S + ' s'; rej(e);
+      }, AI_TIMEOUT_S * 1000);
+      aiFetchJSON(url, opts).then(res, function (e) {
+        if (timedOut) return; // le délai a déjà été signalé
+        rej(e);
+      });
+    });
     // Si le schéma JSON est refusé par ce modèle, on réessaie sans (la consigne décrit déjà le format).
-    return aiFetchJSON(url, opts).catch(function (e) {
+    return req.then(function (j) { clearTimeout(timer); return j; }, function (e) { clearTimeout(timer); throw e; }).catch(function (e) {
       if (withSchema && e.status === 400 && /schema|responseJsonSchema|Unknown name/i.test(e.raw)) return send(model, false);
       throw e;
     });
