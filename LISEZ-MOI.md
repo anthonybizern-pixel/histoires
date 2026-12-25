@@ -87,6 +87,16 @@ Dans **Réglages**, choisissez **Claude**. Créez un compte sur **https://platfo
 
 Dans les deux cas, la clé reste uniquement sur la tablette et n'est jamais incluse dans les fichiers de sauvegarde. Les détails que vous saisissez (thème, héros…) sont envoyés au service choisi pour écrire l'histoire.
 
+## ☁️ Synchroniser les appareils
+
+Les histoires peuvent passer toutes seules d'un appareil à l'autre, par un dépôt GitHub **privé** (différent de celui du site, qui est public).
+
+1. Créez un dépôt **Private** sur https://github.com/new (par exemple `mes-histoires`).
+2. Créez une clé sur https://github.com/settings/personal-access-tokens/new : **Only select repositories** → ce dépôt seulement, puis **Permissions → Contents → Read and write**.
+3. Dans l'appli : **Sauvegarde → Synchronisation**, entrez `mon-compte/mes-histoires` et la clé, puis **Relier cet appareil**. Recommencez sur chaque appareil, ou importez-y un « fichier de liaison », à supprimer ensuite.
+
+L'échange se fait à l'ouverture, après chaque changement et toutes les 10 minutes. Si une histoire est modifiée des deux côtés, la version la plus récente gagne. Les clés d'IA ne sont jamais synchronisées. Les voix WAV sont converties en MP3 par [lamejs](https://github.com/shijinyu/lamejs) (LGPL-3.0, issu de [LAME](https://lame.sourceforge.net)).
+
 ## Préparer sur l'ordinateur et transférer
 
 Ouvrez la même adresse sur l'ordinateur, créez vos histoires confortablement, puis **Sauvegarde → Exporter**. Copiez le fichier `.histoires` sur la tablette (câble USB, Google Drive…) et faites **Sauvegarde → Importer** dans l'appli de la tablette.

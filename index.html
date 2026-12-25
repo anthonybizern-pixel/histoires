@@ -275,8 +275,8 @@ function tx(store, mode, fn) {
   });
 }
 function dbGet(s, k) { return tx(s, 'readonly', function (st) { return st.get(k); }); }
-function dbPut(s, k, v) { return tx(s, 'readwrite', function (st) { return st.put(v, k); }); }
-function dbDel(s, k) { return tx(s, 'readwrite', function (st) { return st.delete(k); }); }
+function dbPut(s, k, v) { if (s === 'folders' || s === 'stories') { v.maj = Date.now(); syncSoon(15000); } return tx(s, 'readwrite', function (st) { return st.put(v, k); }); }
+function dbDel(s, k) { if (s === 'folders' || s === 'stories') syncSoon(15000); return tx(s, 'readwrite', function (st) { return st.delete(k); }); }
 function dbClear(s) { return tx(s, 'readwrite', function (st) { return st.clear(); }); }
 function dbAll(s) {
   return new Promise(function (res, rej) {
@@ -1183,7 +1183,8 @@ function tabSettings() {
 }
 function tabBackup() {
   return '<div class="box"><div class="h3">📦 Stockage</div><div id="storeInfo" class="muted">Calcul…</div>' +
-    '<div class="muted" style="margin-top:6px">Les histoires sont enregistrées uniquement sur cet appareil, dans ce navigateur. Faites une sauvegarde de temps en temps !</div></div>' +
+    '<div class="muted" style="margin-top:6px">' + (syOn() ? 'Les histoires sont enregistrées sur cet appareil et dans votre dépôt privé.' : 'Les histoires sont enregistrées uniquement sur cet appareil, dans ce navigateur. Faites une sauvegarde de temps en temps !') + '</div></div>' +
+    sySection() +
     '<div class="box"><div class="h3">⬇️ Exporter</div><p class="muted">Crée un fichier <b>.histoires</b> qui contient tous les univers, histoires, images et sons. Idéal pour préparer les histoires sur l\'ordinateur puis les transférer sur la tablette (câble USB, Google Drive, e-mail…).</p>' +
     '<button class="btn primary" data-a="exportAll">Exporter toutes les histoires</button></div>' +
     '<div class="box"><div class="h3">⬆️ Importer</div><p class="muted">Ajoute le contenu d\'un fichier .histoires. Les histoires déjà présentes avec le même identifiant sont remplacées, les autres sont conservées.</p>' +
@@ -1780,6 +1781,306 @@ function bulkMp3(fid) {
   }).catch(function (e) { toast('Erreur : ' + (e && e.message || e), 6000); });
 }
 
+/* =============== Synchronisation (dépôt GitHub privé) =============== */
+// Un fichier par univers et par histoire, les sons découpés en morceaux de 1 Mo.
+// sy.base garde l'état au dernier échange : on sait ainsi de quel côté chaque élément a changé.
+var SYNC = { busy: false, msg: '', t: null }, sy = {};
+var SY_PART = 1048576, SY_SHARED = ['pron', 'kidsAge', 'kidsNames'];
+function sySave() { return tx('settings', 'readwrite', function (st) { return st.put(sy, 'sync'); }); }
+function syOn() { return !IN_CLAUDE && !!(sy.repo && sy.token); }
+function syPutRaw(s, k, v) { return tx(s, 'readwrite', function (st) { return st.put(v, k); }); }
+function syHash(str) {
+  var a = 0xdeadbeef, b = 0x41c6ce57;
+  for (var i = 0; i < str.length; i++) { var c = str.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36) + str.length.toString(36);
+}
+function sySeries(list, fn) { return list.reduce(function (p, x, i) { return p.then(function () { return fn(x, i); }); }, Promise.resolve()); }
+function syWait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+function syErr(msg, status) { var e = new Error(msg); e.status = status; return e; }
+function gh(method, path, body, tries) {
+  var ctrl = window.AbortController ? new AbortController() : null, timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 120000);
+  var o = { method: method, cache: 'no-store', headers: { Authorization: 'Bearer ' + sy.token, Accept: 'application/vnd.github+json' } };
+  if (body) { o.body = JSON.stringify(body); o.headers['Content-Type'] = 'application/json'; }
+  if (ctrl) o.signal = ctrl.signal;
+  return fetch('https://api.github.com/repos/' + sy.repo + path, o).then(function (r) {
+    return r.text().then(function (t) {
+      clearTimeout(timer);
+      var j = null; try { j = JSON.parse(t); } catch (e) {}
+      if (!r.ok) throw syErr(j && j.message || 'erreur ' + r.status, r.status);
+      return j;
+    });
+  }).catch(function (e) {
+    clearTimeout(timer);
+    var safe = method === 'GET' || path === '/git/blobs'; // sans danger à recommencer
+    if (safe && (tries || 0) < 2 && (!e.status || e.status >= 500)) return syWait(2000 * ((tries || 0) + 1)).then(function () { return gh(method, path, body, (tries || 0) + 1); });
+    throw e;
+  });
+}
+function syExplain(e) {
+  var m = e && e.message || String(e);
+  if (e && e.fr) return m;
+  if (e && e.status === 401) return 'GitHub refuse la clé (mal copiée ou expirée).';
+  if (e && e.status === 403) return /rate limit/i.test(m) ? 'GitHub demande de patienter, nouvel essai plus tard.' : 'La clé n\'a pas le droit d\'écrire dans ce dépôt (il faut « Contents : Read and write »).';
+  if (e && e.status === 404) return 'Dépôt introuvable : vérifiez son nom, et que la clé y donne accès.';
+  if (e && !e.status && /fetch|réseau|network|annulé|abort/i.test(m + e.name)) return 'Pas de connexion à GitHub, nouvel essai plus tard.';
+  return m;
+}
+function syMsg(t) { SYNC.msg = t; var el = document.getElementById('syncLine'); if (el) el.textContent = syStatus(); }
+function syStatus() {
+  if (SYNC.busy) return '⏳ ' + (SYNC.msg || 'Synchronisation…');
+  if (sy.err) return '⚠️ ' + sy.err;
+  return sy.last ? '✔ À jour, dernier échange le ' + new Date(sy.last).toLocaleString() : 'Pas encore synchronisé.';
+}
+function syIdle() { return !P.mode && !AI.busy && !REC.busy && !M && ['home', 'folder', 'parent'].indexOf(screen.name) >= 0; }
+function syncSoon(ms) { if (!syOn()) return; clearTimeout(SYNC.t); SYNC.t = setTimeout(function () { if (syIdle()) syncRun(false); else syncSoon(30000); }, ms); }
+
+/* ---- contenu local ---- */
+function syShared() { var o = { maj: S.settings.partMaj || 0 }; SY_SHARED.forEach(function (k) { o[k] = S.settings[k] || ''; }); return o; }
+function syLocal() {
+  var L = {};
+  function add(p, v) { L[p] = { v: v, s: JSON.stringify(v) }; L[p].h = syHash(L[p].s); }
+  S.folders.forEach(function (f) { if (/^[\w-]+$/.test(f.id)) add('univers/' + f.id + '.json', f); });
+  S.stories.forEach(function (s) { if (/^[\w-]+$/.test(s.id)) add('histoires/' + s.id + '.json', s); });
+  add('reglages.json', syShared());
+  return L;
+}
+function syKind(p) { return p === 'reglages.json' ? 'settings' : p.indexOf('univers/') === 0 ? 'folders' : 'stories'; }
+function syId(p) { return p.replace(/^.*\//, '').replace(/\.json$/, ''); }
+function syBlobKeys() {
+  return new Promise(function (res, rej) {
+    var o = {}, t = db.transaction('blobs', 'readonly'), st = t.objectStore('blobs'), c = st.openKeyCursor ? st.openKeyCursor() : st.openCursor();
+    c.onsuccess = function () { var cur = c.result; if (cur) { o[cur.key] = 1; cur.continue(); } };
+    t.oncomplete = function () { res(o); }; t.onerror = function () { rej(t.error); };
+  });
+}
+function syApply(p, v) { // écrit chez nous un élément reçu
+  var kind = syKind(p);
+  if (kind === 'settings') { SY_SHARED.forEach(function (k) { if (typeof v[k] === 'string') S.settings[k] = v[k]; }); S.settings.partMaj = v.maj || 0; return saveSettings(); }
+  var old = kind === 'stories' ? storyById(syId(p)) : null;
+  return syPutRaw(kind, syId(p), v).then(function () { return old ? syDropBlobs(old, v) : null; });
+}
+function syDropBlobs(old, now) { // sons de l'ancienne version, s'ils ne servent plus
+  var used = now ? blobKeysOf(now) : [];
+  S.stories.forEach(function (s) { if (s.id !== old.id) used = used.concat(blobKeysOf(s)); });
+  return Promise.all(blobKeysOf(old).filter(function (k) { return used.indexOf(k) < 0; }).map(function (k) { return dbDel('blobs', k); }));
+}
+function syRemoveLocal(p) {
+  var id = syId(p), s = syKind(p) === 'stories' ? storyById(id) : null;
+  return tx(syKind(p), 'readwrite', function (st) { return st.delete(id); }).then(function () { return s ? syDropBlobs(s, null) : null; });
+}
+function syValid(p, v) {
+  if (!v || typeof v !== 'object') return false;
+  if (p === 'reglages.json') return true;
+  return v.id === syId(p) && (syKind(p) === 'folders' ? typeof v.name === 'string' : !!(v.nodes && typeof v.nodes === 'object' && v.nodes[v.rootId]));
+}
+
+/* ---- sons ---- */
+function syLoadMp3() {
+  if (window.lamejs) return Promise.resolve(true);
+  return new Promise(function (res) { var s = document.createElement('script'); s.src = 'mp3.js'; s.onload = function () { res(!!window.lamejs); }; s.onerror = function () { res(false); }; document.head.appendChild(s); });
+}
+function syCompress(blob) { // voix WAV (brutes) → MP3, environ 6 fois plus léger ; le reste est envoyé tel quel
+  if (blob.size < 60000 || !/wav/.test(blob.type)) return Promise.resolve(blob);
+  return Promise.all([syLoadMp3(), readAB(blob)]).then(function (r) {
+    var d = new DataView(r[1]), p = 12, ch = 0, rate = 0, bits = 0, fmt = 0, at = 0, len = 0;
+    if (!r[0] || d.getUint32(0) !== 0x52494646) return blob;
+    while (p + 8 <= d.byteLength) {
+      var id = d.getUint32(p), n = d.getUint32(p + 4, true);
+      if (id === 0x666d7420) { fmt = d.getUint16(p + 8, true); ch = d.getUint16(p + 10, true); rate = d.getUint32(p + 12, true); bits = d.getUint16(p + 22, true); }
+      if (id === 0x64617461) { at = p + 8; len = Math.min(n, d.byteLength - at); break; }
+      p += 8 + n + (n & 1);
+    }
+    if (fmt !== 1 || ch !== 1 || bits !== 16 || !len || [16000, 22050, 24000, 32000, 44100, 48000].indexOf(rate) < 0) return blob;
+    var pcm = new Int16Array(r[1].slice(at, at + (len & ~1))), enc = new lamejs.Mp3Encoder(1, rate, 64), out = [], i = 0;
+    return new Promise(function (res) {
+      (function step() { // par petites tranches, pour ne pas figer l'écran
+        var end = Date.now() + 40;
+        while (i < pcm.length && Date.now() < end) { var o = enc.encodeBuffer(pcm.subarray(i, i + 1152)); if (o.length) out.push(new Uint8Array(o)); i += 1152; }
+        if (i < pcm.length) { setTimeout(step, 5); return; }
+        var f = enc.flush(); if (f.length) out.push(new Uint8Array(f));
+        var mp3 = new Blob(out, { type: 'audio/mpeg' }); res(mp3.size > 1000 && mp3.size < blob.size ? mp3 : blob);
+      })();
+    });
+  }).catch(function () { return blob; });
+}
+function syPostBlob(b64) { return gh('POST', '/git/blobs', { content: b64, encoding: 'base64' }).then(function (r) { return r.sha; }); }
+function syUploadSound(key, label) { // renvoie les fichiers à ajouter au dépôt
+  sy.up = sy.up || {};
+  var done = sy.up[key]; if (done && Date.now() - done.t < 6 * 3600000) return Promise.resolve(done.e); // déjà envoyé juste avant une coupure
+  return getBlob(key).then(function (b) {
+    if (!b || !b.size) return [];
+    return syCompress(b).then(function (c) {
+      var n = Math.ceil(c.size / SY_PART), type = (c.type || 'audio/mpeg').split(';')[0].replace(/[^\w.+\/-]/g, '').replace('/', '_'), list = [], i, e = [];
+      for (i = 0; i < n; i++) list.push(i);
+      return sySeries(list, function (i) {
+        syMsg(label + (n > 1 ? ' (' + (i + 1) + '/' + n + ')' : ''));
+        return blobToDataURL(c.slice(i * SY_PART, (i + 1) * SY_PART)).then(function (u) { return syPostBlob(u.split(',')[1]); }).then(function (sha) {
+          e.push({ path: 'sons/' + key + '/' + i + '-' + n + '-' + type, mode: '100644', type: 'blob', sha: sha });
+        });
+      }).then(function () { sy.up[key] = { t: Date.now(), e: e }; return sySave(); }).then(function () { return e; });
+    });
+  });
+}
+function syDownloadSound(key, snd, label) {
+  var parts = [], list = []; for (var i = 0; i < snd.n; i++) list.push(i);
+  return sySeries(list, function (i) {
+    syMsg(label + (snd.n > 1 ? ' (' + (i + 1) + '/' + snd.n + ')' : ''));
+    return gh('GET', '/git/blobs/' + snd.parts[i]).then(function (r) { parts.push(b64ToBytes(String(r.content).replace(/\s/g, ''))); });
+  }).then(function () { return putBlob(key, new Blob(parts, { type: snd.type })); });
+}
+function syComplete(s) { if (!s) return false; for (var i = 0; i < s.n; i++) if (!s.parts[i]) return false; return true; }
+
+/* ---- échange ---- */
+function syRemote(commit) { // liste des fichiers du dépôt
+  return gh('GET', '/git/trees/' + commit + '?recursive=1').then(function (t) {
+    if (t.truncated) throw syErr('trop de fichiers dans le dépôt');
+    var R = { json: {}, sons: {}, files: {} };
+    (t.tree || []).forEach(function (x) {
+      if (x.type !== 'blob') return;
+      if (/^(reglages|univers\/[\w-]+|histoires\/[\w-]+)\.json$/.test(x.path)) { R.json[x.path] = x.sha; return; }
+      var m = /^sons\/([\w-]+)\/(\d+)-(\d+)-([\w.+-]+)$/.exec(x.path); if (!m) return;
+      (R.files[m[1]] = R.files[m[1]] || []).push(x.path);
+      var s = R.sons[m[1]] = R.sons[m[1]] || { n: +m[3], type: m[4].replace('_', '/'), parts: {} };
+      s.parts[+m[2]] = x.sha;
+    });
+    return R;
+  });
+}
+function syHead(branch) {
+  return gh('GET', '/git/ref/heads/' + encodeURIComponent(branch)).then(function (r) { return r.object.sha; }).catch(function (e) {
+    if (e.status !== 409 && e.status !== 404) throw e; // dépôt encore vide : on y pose un premier fichier
+    return gh('PUT', '/contents/LISEZMOI.md', { message: 'Début', content: btoa('# Mes histoires\n\nEspace de la Boite a histoires. Ne rien modifier ici a la main.\n') }).then(function (r) { return r.commit.sha; });
+  });
+}
+function syPass() {
+  var branch, head, R, L, have, act = {}, val = {}, base = sy.base = sy.base || {}, changed = false, final = [], entries = [], sent = {};
+  syMsg('Connexion à GitHub…');
+  return gh('GET', '').then(function (info) {
+    if (!info.private) { var e = syErr('Ce dépôt est PUBLIC : rien n\'a été envoyé. Choisissez un dépôt privé.'); e.fr = true; throw e; }
+    branch = info.default_branch || 'main'; return syHead(branch);
+  }).then(function (c) { head = c; return syRemote(c); }).then(function (r) { R = r; return syBlobKeys(); }).then(function (k) {
+    have = k; L = syLocal();
+    var all = {}; [L, R.json, base].forEach(function (o) { Object.keys(o).forEach(function (p) { all[p] = 1; }); });
+    Object.keys(all).forEach(function (p) {
+      var l = L[p], r = R.json[p], b = base[p], lc = l && (!b || b.l !== l.h), rc = r && (!b || b.r !== r);
+      if (l && r) { if (lc && rc) act[p] = 'cmp'; else if (lc) act[p] = 'up'; else if (rc) act[p] = 'down'; }
+      else if (l) act[p] = b && !lc && p !== 'reglages.json' ? 'delLocal' : 'up';
+      else if (r) act[p] = b && !rc ? 'delRemote' : 'down';
+      else delete base[p];
+    });
+    // un univers supprimé d'un côté reste si l'autre côté y a ajouté ou modifié une histoire
+    function keep(fid) { var p = 'univers/' + fid + '.json'; if (act[p] === 'delLocal') act[p] = 'up'; else if (act[p] === 'delRemote') act[p] = 'down'; }
+    S.stories.forEach(function (s) { var a = act['histoires/' + s.id + '.json']; if (a === 'up' || a === 'cmp') keep(s.folderId); });
+    var get = Object.keys(act).filter(function (p) { return act[p] === 'down' || act[p] === 'cmp'; });
+    return sySeries(get, function (p, i) {
+      syMsg('Lecture des nouveautés ' + (i + 1) + '/' + get.length);
+      return gh('GET', '/git/blobs/' + R.json[p]).then(function (x) {
+        var v; try { v = JSON.parse(new TextDecoder().decode(b64ToBytes(String(x.content).replace(/\s/g, '')))); } catch (e) {}
+        if (!syValid(p, v)) { delete act[p]; return; } // fichier abîmé : on n'y touche pas
+        val[p] = v;
+        if (act[p] === 'cmp') {
+          if (syHash(JSON.stringify(v)) === L[p].h) { base[p] = { l: L[p].h, r: R.json[p] }; delete act[p]; }
+          else act[p] = (L[p].v.maj || 0) > (v.maj || 0) ? 'up' : 'down'; // modifié des deux côtés : la version la plus récente gagne
+        }
+        if (act[p] === 'down' && syKind(p) === 'stories') { var u = 'univers/' + v.folderId + '.json'; if (act[u] === 'delRemote') lateFolder.push(u); if (act[u] === 'delLocal') act[u] = 'up'; }
+      });
+    });
+  }).then(function () {
+    return sySeries(lateFolder.splice(0), function (u) {
+      if (act[u] !== 'delRemote') return;
+      return gh('GET', '/git/blobs/' + R.json[u]).then(function (x) { var v = JSON.parse(new TextDecoder().decode(b64ToBytes(String(x.content).replace(/\s/g, '')))); if (syValid(u, v)) { act[u] = 'down'; val[u] = v; } });
+    });
+  }).then(function () { // premier échange : ne pas garder deux fois l'univers d'exemples fourni avec l'appli
+    if (sy.linked) return;
+    var other = Object.keys(val).some(function (p) { return syKind(p) === 'folders' && val[p].name === 'Exemples' && !L[p]; });
+    if (!other) return;
+    S.folders.filter(function (f) { return f.name === 'Exemples'; }).forEach(function (f) {
+      var st = storiesOf(f.id);
+      if (st.length > 2 || st.some(function (s) { return ['Le grand voyage', 'Bonne nuit les étoiles'].indexOf(s.title) < 0 || blobKeysOf(s).length; })) return;
+      st.map(function (s) { return 'histoires/' + s.id + '.json'; }).concat('univers/' + f.id + '.json').forEach(function (p) { if (act[p] === 'up') act[p] = 'delLocal'; });
+    });
+  }).then(function () { // réception : les sons d'abord, puis les textes
+    var need = [];
+    S.stories.forEach(function (s) { var p = 'histoires/' + s.id + '.json'; if (act[p] !== 'delLocal' && act[p] !== 'down') final.push(s); });
+    Object.keys(act).forEach(function (p) { if (act[p] === 'down' && syKind(p) === 'stories') final.push(val[p]); });
+    final.forEach(function (s) { blobKeysOf(s).forEach(function (k) { if (!have[k] && need.indexOf(k) < 0 && syComplete(R.sons[k])) need.push(k); }); });
+    return sySeries(need, function (k, i) { return syDownloadSound(k, R.sons[k], 'Réception des voix ' + (i + 1) + '/' + need.length).then(function () { have[k] = 1; }); });
+  }).then(function () {
+    return sySeries(Object.keys(act), function (p) {
+      if (act[p] !== 'down' && act[p] !== 'delLocal') return;
+      var cur = syLocal()[p]; // modifié ici pendant l'échange ? on verra au prochain passage
+      if ((cur && cur.h) !== (L[p] && L[p].h)) { syncSoon(5000); return; }
+      changed = true;
+      if (act[p] === 'delLocal') return syRemoveLocal(p).then(function () { delete base[p]; });
+      return syApply(p, val[p]).then(function () { base[p] = { l: syHash(JSON.stringify(p === 'reglages.json' ? syShared() : val[p])), r: R.json[p] }; });
+    }).then(sySave).then(function () { return changed ? loadAll() : null; });
+  }).then(function () { // envoi
+    var keys = [], used = {};
+    final.forEach(function (s) { blobKeysOf(s).forEach(function (k) { used[k] = 1; if (have[k] && /^[\w-]+$/.test(k) && !syComplete(R.sons[k]) && keys.indexOf(k) < 0) keys.push(k); }); });
+    Object.keys(R.files).forEach(function (k) { if (!used[k]) R.files[k].forEach(function (f) { entries.push({ path: f, mode: '100644', type: 'blob', sha: null }); }); });
+    return sySeries(keys, function (k, i) { return syUploadSound(k, 'Envoi des voix ' + (i + 1) + '/' + keys.length).then(function (e) { entries = entries.concat(e); }); });
+  }).then(function () {
+    return sySeries(Object.keys(act), function (p) {
+      if (act[p] === 'delRemote') { entries.push({ path: p, mode: '100644', type: 'blob', sha: null }); return; }
+      if (act[p] !== 'up') return;
+      sent[p] = L[p].h;
+      if (L[p].s.length < 100000) { entries.push({ path: p, mode: '100644', type: 'blob', content: L[p].s }); return; }
+      return gh('POST', '/git/blobs', { content: L[p].s, encoding: 'utf-8' }).then(function (r) { entries.push({ path: p, mode: '100644', type: 'blob', sha: r.sha }); });
+    });
+  }).then(function () {
+    if (!entries.length) return;
+    syMsg('Envoi des textes…');
+    return gh('GET', '/git/commits/' + head).then(function (c) { return gh('POST', '/git/trees', { base_tree: c.tree.sha, tree: entries }); })
+      .then(function (t) { return gh('POST', '/git/commits', { message: 'Synchronisation', tree: t.sha, parents: [head] }); })
+      .then(function (c) {
+        return gh('PATCH', '/git/refs/heads/' + encodeURIComponent(branch), { sha: c.sha, force: false }).catch(function (e) { if (e.status === 422 || e.status === 409) e.redo = true; throw e; })
+          .then(function () { return syRemote(c.sha); });
+      }).then(function (N) {
+        Object.keys(sent).forEach(function (p) { if (N.json[p]) base[p] = { l: sent[p], r: N.json[p] }; });
+        Object.keys(act).forEach(function (p) { if (act[p] === 'delRemote') delete base[p]; });
+      }).catch(function (e) { if (e.status === 422 && !e.redo) sy.up = {}; throw e; });
+  }).then(function () { sy.up = {}; sy.linked = true; sy.last = Date.now(); sy.err = ''; return sySave(); }).then(function () { return changed; });
+}
+var lateFolder = [];
+function syncRun(manual) {
+  if (!syOn() || SYNC.busy) return Promise.resolve();
+  if (navigator.onLine === false && !manual) return Promise.resolve();
+  clearTimeout(SYNC.t); SYNC.busy = true; SYNC.msg = ''; lateFolder = []; syBtn();
+  function go1(n) { return syPass().catch(function (e) { if (e && e.redo && n < 3) return syWait(1000 + Math.random() * 3000).then(function () { return go1(n + 1); }); throw e; }); }
+  var changed = false;
+  return go1(0).then(function (c) { changed = c; if (manual) toast('Synchronisation terminée ✔'); }, function (e) {
+    sy.err = syExplain(e); if (manual) toast(sy.err, 6000); return loadAll().then(sySave);
+  }).then(function () {
+    SYNC.busy = false; syMsg(''); syBtn();
+    if (!changed || M) return;
+    if (screen.name === 'home') render();
+    else if (screen.name === 'folder') { if (folderOf(screen.fid)) render(); else go('home'); }
+    else if (screen.name === 'parent' && screen.tab !== 'settings') renderParent();
+  });
+}
+function syBtn() { var b = document.querySelector('[data-a=syncNow]'); if (b) b.disabled = SYNC.busy; }
+function syLink(repo, token) {
+  repo = String(repo || '').trim().replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/^git@github\.com:/i, '').replace(/\.git$/, '').replace(/\/+$/, ''); token = String(token || '').trim();
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { toast('Le dépôt s\'écrit : mon-compte/mon-depot', 5000); return Promise.resolve(false); }
+  if (!/^[\w-]{10,300}$/.test(token)) { toast('La clé semble incomplète.', 5000); return Promise.resolve(false); }
+  sy = { repo: repo, token: token, base: {} };
+  return sySave().then(function () { if (screen.name === 'parent') renderParent(); return syncRun(true); }).then(function () { if (screen.name === 'parent') renderParent(); return true; });
+}
+function syUnlink() { clearTimeout(SYNC.t); sy = {}; return sySave(); }
+function sySection() {
+  if (IN_CLAUDE) return '';
+  var h = '<div class="box"><div class="h3">☁️ Synchronisation</div>';
+  if (!syOn()) return h + '<p class="muted">Les histoires passent toutes seules d\'un appareil à l\'autre, par un dépôt GitHub <b>privé</b> qui vous appartient.</p>' +
+    '<label class="f">Dépôt privé</label><input type="text" id="syRepo" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="mon-compte/mon-depot">' +
+    '<label class="f">Clé d\'accès (limitée à ce dépôt)</label><input type="password" id="syToken" autocomplete="off" placeholder="github_pat_…">' +
+    '<div class="muted">La clé reste sur cet appareil et n\'est jamais incluse dans les sauvegardes. Sur la tablette, vous pouvez aussi importer un fichier de liaison.</div>' +
+    '<div style="margin-top:8px"><button class="btn primary" data-a="syncLink">Relier cet appareil</button></div></div>';
+  return h + '<p class="muted">Relié à <b>' + esc(sy.repo) + '</b>. L\'échange se fait à l\'ouverture, après chaque changement et toutes les 10 minutes.</p>' +
+    '<div class="muted" id="syncLine">' + esc(syStatus()) + '</div><div style="margin-top:8px">' +
+    '<button class="btn primary" data-a="syncNow"' + (SYNC.busy ? ' disabled' : '') + '>Synchroniser maintenant</button> ' +
+    '<button class="btn small" data-a="syncFile">Fichier de liaison pour un autre appareil</button> <button class="btn small" data-a="syncOff">Ne plus relier</button></div></div>';
+}
+
 /* ----- Sauvegarde ----- */
 function exportAll() {
   toast('Préparation du fichier…', 60000);
@@ -1812,6 +2113,7 @@ function exportJSON() {
 function importJSON(file) {
   return readText(file).then(function (txt) {
     var h = JSON.parse(txt);
+    if (h && h.app === 'boite-histoires-liaison') return IN_CLAUDE ? null : askConfirm('Relier cet appareil au dépôt « ' + h.repo + ' » ?', 'Relier').then(function (y) { return y && syLink(h.repo, h.token); }).then(function (ok) { if (ok && window.Tablette && Tablette.forgetPicked) Tablette.forgetPicked(); });
     if (!h || h.app !== 'boite-histoires') throw new Error('ce n\'est pas une sauvegarde de la Boîte à histoires');
     return Promise.all((h.blobs || []).map(function (m) { return putBlob(m.key, b64ToBlob(m.data, m.type)); })).then(function () {
       return Promise.all(h.folders.map(function (f) { return dbPut('folders', f.id, f); }).concat(h.stories.map(function (s) { return dbPut('stories', s.id, s); })));
@@ -1846,9 +2148,10 @@ function importFile() {
   }).catch(function (e) { toast('Import impossible : ' + (e && e.message || e), 6000); });
 }
 function wipe() {
-  askConfirm('Effacer TOUS les univers, histoires et sons de cet appareil ? C\'est définitif (pensez à exporter avant).', 'Tout effacer').then(function (ok) {
+  askConfirm('Effacer TOUS les univers, histoires et sons de cet appareil ?' + (syOn() ? ' La synchronisation sera coupée ici ; les autres appareils gardent tout.' : '') + ' C\'est définitif (pensez à exporter avant).', 'Tout effacer').then(function (ok) {
     if (!ok) return;
-    Promise.all([dbClear('folders'), dbClear('stories'), dbClear('blobs')]).then(loadAll).then(function () { toast('Tout a été effacé.'); renderParent(); });
+    if (SYNC.busy) { toast('Synchronisation en cours : réessayez dans un instant.', 4000); return; }
+    Promise.all([syUnlink(), dbClear('folders'), dbClear('stories'), dbClear('blobs')]).then(loadAll).then(function () { toast('Tout a été effacé.'); renderParent(); });
   });
 }
 
@@ -1926,6 +2229,17 @@ var A = {
     }
   },
   exportAll: exportAll, importFile: importFile, wipe: wipe,
+  syncLink: function () { syLink(document.getElementById('syRepo').value, document.getElementById('syToken').value); },
+  syncNow: function () { syncRun(true); },
+  syncFile: function () {
+    askConfirm('Ce fichier contient votre clé d\'accès. Copiez-le sur l\'autre appareil, importez-le dans Sauvegarde, puis supprimez-le. Ne l\'envoyez à personne.', 'Créer le fichier').then(function (ok) {
+      if (ok) download(new Blob([JSON.stringify({ app: 'boite-histoires-liaison', repo: sy.repo, token: sy.token })], { type: 'application/json' }), 'liaison.json');
+    });
+  },
+  syncOff: function () {
+    if (SYNC.busy) { toast('Synchronisation en cours : réessayez dans un instant.', 4000); return; }
+    askConfirm('Ne plus relier cet appareil ? Ses histoires restent ici, et la clé est effacée.', 'Ne plus relier').then(function (ok) { if (ok) syUnlink().then(renderParent); });
+  },
   // IA
   aiOpen: aiOpen,
   aiBack: function () {
@@ -2029,7 +2343,7 @@ function onField(e) {
   var t = e.target, d = t.dataset;
   if (d.set) {
     var v = t.type === 'checkbox' ? t.checked : (d.num ? parseFloat(t.value) : t.value);
-    S.settings[d.set] = v; saveSettings();
+    S.settings[d.set] = v; if (SY_SHARED.indexOf(d.set) >= 0) { S.settings.partMaj = Date.now(); syncSoon(15000); } saveSettings();
     var o = document.querySelector('[data-out="' + d.set + '"]'); if (o) o.textContent = fmtSetting(d.set, v);
     if (d.set === 'sleepMin') resetSleep();
     if (d.set === 'aiProvider' || d.set === 'voiceMode') renderParent();
@@ -2057,6 +2371,12 @@ openDB().then(loadAll).then(function () {
 }).then(function () {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
   go('home');
+  return dbGet('settings', 'sync').then(function (v) {
+    sy = v || {}; syncSoon(2500);
+    setInterval(function () { if (syIdle()) syncRun(false); }, 600000);
+    window.addEventListener('online', function () { syncSoon(3000); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - (sy.last || 0) > 60000) syncSoon(1500); });
+  });
 }).catch(function (e) { fatal('Le stockage des histoires est bloqué (' + esc(e && e.message || e) + ').'); });
 
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
