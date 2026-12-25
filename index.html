@@ -483,7 +483,7 @@ function sayChoice(title) { // histoire à voix IA : le nom enregistré, sinon u
 }
 function ding() {
   var sr = 16000, n = sr * 0.45, p = new Int16Array(n);
-  for (var i = 0; i < n; i++) { var t = i / sr; p[i] = 5500 * Math.min(1, i / 80) * Math.exp(-t * 9) * (Math.sin(6.2832 * 880 * t) + 0.4 * Math.sin(6.2832 * 1320 * t)); }
+  for (var i = 0; i < n; i++) { var t = i / sr; p[i] = 2200 * Math.min(1, i / 80) * Math.exp(-t * 9) * (Math.sin(6.2832 * 880 * t) + 0.4 * Math.sin(6.2832 * 1320 * t)); }
   if (P.url) URL.revokeObjectURL(P.url);
   P.mode = 'title'; P.url = URL.createObjectURL(pcmToWav(new Uint8Array(p.buffer), sr)); audio.src = P.url; audio.volume = S.settings.maxVolume;
   var pr = audio.play(); if (pr && pr.catch) pr.catch(function () { P.mode = null; });
