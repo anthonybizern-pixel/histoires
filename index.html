@@ -1391,7 +1391,8 @@ function saveEditor(stay) { // stay : enregistre sans quitter l'éditeur (après
   }).catch(function (e) { toast('Erreur : ' + (e && e.message || e) + ' (espace plein ?)', 6000); });
 }
 function deleteStory(s) {
-  return Promise.all(blobKeysOf(s).map(function (k) { return dbDel('blobs', k); })).then(function () { return dbDel('stories', s.id); });
+  var used = []; S.stories.forEach(function (x) { if (x.id !== s.id) used = used.concat(blobKeysOf(x)); });
+  return Promise.all(blobKeysOf(s).filter(function (k) { return used.indexOf(k) < 0; }).map(function (k) { return dbDel('blobs', k); })).then(function () { return dbDel('stories', s.id); });
 }
 
 /* ----- Création d'histoires par l'IA (API Claude) ----- */
@@ -1868,6 +1869,16 @@ function syRemoveLocal(p) {
   var id = syId(p), s = syKind(p) === 'stories' ? storyById(id) : null;
   return tx(syKind(p), 'readwrite', function (st) { return st.delete(id); }).then(function () { return s ? syDropBlobs(s, null) : null; });
 }
+function syContent(s) { // ce que l'enfant entend et voit, sans les voix enregistrées ni le rangement
+  return JSON.stringify([s.title, s.rootId, Object.keys(s.nodes).sort().map(function (id) { var n = s.nodes[id]; return [id, n.title, n.mode, n.text, n.audioKey, n.children]; })]);
+}
+function syMerge(win, lose) { // ajoute à la version gardée les voix que seule l'autre possède ; null s'il n'y en a pas
+  var had = Object.keys(win.rec || {}).length, add = Object.keys(lose.rec || {}).filter(function (h) { return !(win.rec && win.rec[h]); });
+  if (!add.length) return null;
+  var m = clone(win); m.rec = m.rec || {}; add.forEach(function (h) { m.rec[h] = lose.rec[h]; });
+  if (!had) { if (lose.voiceSrc) m.voiceSrc = lose.voiceSrc; else delete m.voiceSrc; }
+  m.maj = Date.now(); return m;
+}
 function syValid(p, v) {
   if (!v || typeof v !== 'object') return false;
   if (p === 'reglages.json') return true;
@@ -1953,7 +1964,7 @@ function syHead(branch) {
   });
 }
 function syPass() {
-  var branch, head, R, L, have, act = {}, val = {}, base = sy.base = sy.base || {}, changed = false, final = [], entries = [], sent = {};
+  var branch, head, R, L, have, act = {}, val = {}, base = sy.base = sy.base || {}, changed = false, final = [], entries = [], sent = {}, copies = [];
   syMsg('Connexion à GitHub…');
   return gh('GET', '').then(function (info) {
     if (!info.private) { var e = syErr('Ce dépôt est PUBLIC : rien n\'a été envoyé. Choisissez un dépôt privé.'); e.fr = true; throw e; }
@@ -1980,7 +1991,15 @@ function syPass() {
         val[p] = v;
         if (act[p] === 'cmp') {
           if (syHash(JSON.stringify(v)) === L[p].h) { base[p] = { l: L[p].h, r: R.json[p] }; delete act[p]; }
-          else act[p] = (L[p].v.maj || 0) > (v.maj || 0) ? 'up' : 'down'; // modifié des deux côtés : la version la plus récente gagne
+          else { // modifié des deux côtés : la version la plus récente gagne, sans jamais perdre de voix enregistrée
+            var mine = (L[p].v.maj || 0) > (v.maj || 0);
+            act[p] = mine ? 'up' : 'down';
+            if (syKind(p) === 'stories') {
+              if (!base[p] && syContent(v) !== syContent(L[p].v)) copies.push(mine ? v : L[p].v); // première liaison, textes différents : on garde les deux
+              var m = syMerge(mine ? L[p].v : v, mine ? v : L[p].v);
+              if (m) { val[p] = m; act[p] = 'merge'; }
+            }
+          }
         }
         if (act[p] === 'down' && syKind(p) === 'stories') { var u = 'univers/' + v.folderId + '.json'; if (act[u] === 'delRemote') lateFolder.push(u); if (act[u] === 'delLocal') act[u] = 'up'; }
       });
@@ -2001,18 +2020,28 @@ function syPass() {
     });
   }).then(function () { // réception : les sons d'abord, puis les textes
     var need = [];
-    S.stories.forEach(function (s) { var p = 'histoires/' + s.id + '.json'; if (act[p] !== 'delLocal' && act[p] !== 'down') final.push(s); });
-    Object.keys(act).forEach(function (p) { if (act[p] === 'down' && syKind(p) === 'stories') final.push(val[p]); });
+    S.stories.forEach(function (s) { var p = 'histoires/' + s.id + '.json'; if (act[p] !== 'delLocal' && act[p] !== 'down' && act[p] !== 'merge') final.push(s); });
+    Object.keys(act).forEach(function (p) { if ((act[p] === 'down' || act[p] === 'merge') && syKind(p) === 'stories') final.push(val[p]); });
+    copies = copies.filter(function (c) { // déjà mise de côté lors d'un essai interrompu ?
+      return !S.stories.some(function (x) { return x.title === c.title + ' (autre version)' && JSON.stringify(x.nodes) === JSON.stringify(c.nodes); });
+    }).map(function (c) { c = clone(c); c.id = uid(); c.title += ' (autre version)'; c.maj = Date.now(); final.push(c); return c; });
     final.forEach(function (s) { blobKeysOf(s).forEach(function (k) { if (!have[k] && need.indexOf(k) < 0 && syComplete(R.sons[k])) need.push(k); }); });
     return sySeries(need, function (k, i) { return syDownloadSound(k, R.sons[k], 'Réception des voix ' + (i + 1) + '/' + need.length).then(function () { have[k] = 1; }); });
   }).then(function () {
+    return sySeries(copies, function (c) {
+      var p = 'histoires/' + c.id + '.json', t = JSON.stringify(c); changed = true;
+      return syPutRaw('stories', c.id, c).then(function () { S.stories.push(c); L[p] = { v: c, s: t, h: syHash(t) }; act[p] = 'up'; });
+    });
+  }).then(function () {
     return sySeries(Object.keys(act), function (p) {
-      if (act[p] !== 'down' && act[p] !== 'delLocal') return;
+      if (act[p] !== 'down' && act[p] !== 'delLocal' && act[p] !== 'merge') return;
       var cur = syLocal()[p]; // modifié ici pendant l'échange ? on verra au prochain passage
-      if ((cur && cur.h) !== (L[p] && L[p].h)) { syncSoon(5000); return; }
+      if ((cur && cur.h) !== (L[p] && L[p].h)) { delete act[p]; syncSoon(5000); return; }
       changed = true;
       if (act[p] === 'delLocal') return syRemoveLocal(p).then(function () { delete base[p]; });
-      return syApply(p, val[p]).then(function () { base[p] = { l: syHash(JSON.stringify(p === 'reglages.json' ? syShared() : val[p])), r: R.json[p] }; });
+      return syApply(p, val[p]).then(function () {
+        if (act[p] === 'merge') { var t = JSON.stringify(val[p]); L[p] = { v: val[p], s: t, h: syHash(t) }; act[p] = 'up'; return; }
+        base[p] = { l: syHash(JSON.stringify(p === 'reglages.json' ? syShared() : val[p])), r: R.json[p] }; });
     }).then(sySave).then(function () { return changed ? loadAll() : null; });
   }).then(function () { // envoi
     var keys = [], used = {};
