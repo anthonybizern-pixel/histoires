@@ -70,7 +70,9 @@ body{font-family:"Nunito","Varela Round","Trebuchet MS",Roboto,"Segoe UI",sans-s
 .endbox h1{font-size:54px;margin:10px 0 40px}
 .endbox .btn-go{margin:10px;font-size:26px}
 .btn-go.alt{background:#8b7dff}
-.dim{position:fixed;top:0;left:0;right:0;bottom:0;background:#000;opacity:.93;z-index:50;display:flex;align-items:flex-end;justify-content:center;color:#555;font-size:16px;padding-bottom:30px}
+.dim{position:fixed;top:0;left:0;right:0;bottom:0;background:#000;z-index:50;cursor:none}
+body.noir{background:#000}
+body.noir .big-art,body.noir .big{animation:none}
 .sleep{display:flex;flex-direction:column;align-items:center;justify-content:center;background:#07061a!important}
 .sleep .big{font-size:140px;opacity:.85}
 .sleep h1{color:#b6b0e8;font-size:44px;margin:12px 0}
@@ -295,7 +297,7 @@ function asBlob(v) { if (!v) return null; if (v instanceof Blob) return v; if (v
 function getBlob(key) { return dbGet('blobs', key).then(asBlob); }
 
 /* =============== Données =============== */
-var DEFAULTS = { maxVolume: 0.8, sleepMin: 0, voiceURI: '', rate: 0.95, pitch: 1.05, fullscreen: true, speakChoices: true, announceTitles: false, seeded: false, aiProvider: 'gemini', geminiKey: '', geminiModel: 'gemini-3.8-flash', aiKey: '', kidsAge: '5', kidsNames: '', voiceMode: 'random', voiceF: '', voiceM: '', pron: 'pokeball = pokéball\npokemon = pokémon', ctVoiceF: 'airy', ctVoiceM: 'buttery', bgOn: true, bgVolume: 0.3, recVoiceF: 'Aoede', recVoiceM: 'Puck', recBoth: false, ttsModel: 'gemini-3.8-flash-tts', ttsFallback: true, ttsStyle: 'Conteur pour jeunes enfants : voix chaleureuse, douce et expressive, rythme posé, pleine d\'émotion dans les dialogues' };
+var DEFAULTS = { maxVolume: 0.8, sleepMin: 0, voiceURI: '', rate: 0.95, pitch: 1.05, fullscreen: true, autoNoir: true, speakChoices: true, announceTitles: false, seeded: false, aiProvider: 'gemini', geminiKey: '', geminiModel: 'gemini-3.8-flash', aiKey: '', kidsAge: '5', kidsNames: '', voiceMode: 'random', voiceF: '', voiceM: '', pron: 'pokeball = pokéball\npokemon = pokémon', ctVoiceF: 'airy', ctVoiceM: 'buttery', bgOn: true, bgVolume: 0.3, recVoiceF: 'Aoede', recVoiceM: 'Puck', recBoth: false, ttsModel: 'gemini-3.8-flash-tts', ttsFallback: true, ttsStyle: 'Conteur pour jeunes enfants : voix chaleureuse, douce et expressive, rythme posé, pleine d\'émotion dans les dialogues' };
 var S = { folders: [], stories: [], settings: clone(DEFAULTS) };
 function sortAll() { S.folders.sort(function (a, b) { return a.order - b.order; }); S.stories.sort(function (a, b) { return a.order - b.order; }); }
 function loadAll() {
@@ -353,7 +355,7 @@ function card(action, id, key, art, color, label) {
 
 /* =============== Navigation =============== */
 var screen = { name: 'home' };
-function go(name, params) { screen = Object.assign({ name: name }, params || {}); kidSel = null; render(); window.scrollTo(0, 0); }
+function go(name, params) { screen = Object.assign({ name: name }, params || {}); kidSel = null; render(); window.scrollTo(0, 0); if (noirOk()) noirWait(); else noirStop(); }
 function render() {
   var r = { home: renderHome, folder: renderFolder, player: renderPlayer, choices: renderChoices, end: renderEnd, sleep: renderSleep, gate: renderGate, parent: renderParent, editor: renderEditor, ai: renderAI }[screen.name];
   r();
@@ -428,7 +430,7 @@ function askQuestion(nid) {
   stopAll();
   if (P.sleepPending) { sleepNow(); return; }
   P.nodeId = nid; P.sel = null;
-  screen = { name: 'choices' }; renderChoices();
+  screen = { name: 'choices' }; renderChoices(); noirStop();
   playQuestion();
 }
 function choiceNames() {
@@ -503,7 +505,7 @@ function playNode(nid) {
   stopAll();
   P.nodeId = nid; P.sel = null;
   var n = P.story.nodes[nid];
-  screen = { name: 'player' }; renderPlayer();
+  screen = { name: 'player' }; renderPlayer(); noirWait();
   storyBg(nid);
   var rk = n.mode === 'tts' && n.text && n.text.trim() && recAny(P.story, [n.text], P.recG);
   if (rk) {
@@ -535,7 +537,7 @@ function stopAll() {
   P.mode = null; P.playing = false;
 }
 function setPlaying(v) {
-  P.playing = v; bgPause(!v);
+  P.playing = v; bgPause(!v); if (v) keepAwake(true); noirWait();
   var b = document.getElementById('playBtn'); if (b) b.innerHTML = v ? ICON.pause : ICON.play;
   var a = document.querySelector('.big-art'); if (a) a.classList.toggle('on', v);
 }
@@ -556,7 +558,7 @@ function nodeDone() {
   var n = P.story && P.story.nodes[P.nodeId]; if (!n) return;
   P.mode = null; P.playing = false; bgStop(3); // l'ambiance s'éteint doucement
   if (P.sleepPending) { sleepNow(); return; }
-  keepAwake(false); screen = { name: 'end' }; renderEnd();
+  keepAwake(false); screen = { name: 'end' }; renderEnd(); noirWait();
 }
 audio.addEventListener('ended', function () {
   if (P.mode === 'mp3') nodeDone();
@@ -946,6 +948,7 @@ function recBoxHTML() {
 function refreshRecBox() { var b = document.getElementById('recBox'); if (b && E) b.outerHTML = recBoxHTML(); }
 function recVoices(titles) {
   if (REC.busy) return;
+  if (RW.busy) { toast('Attendez la fin de la réécriture.'); return; }
   if (IN_CLAUDE) { toast('Dans la page Claude, Gemini n\'est pas joignable. Faites-le depuis l\'appli installée sur la tablette.', 6000); return; }
   if (!(S.settings.geminiKey || '').trim()) { toast('Ajoutez d\'abord votre clé Gemini dans Réglages.', 5000); return; }
   var s = E.story, parts = spokenParts(s); if (!parts.length) { toast('Écrivez d\'abord le texte de l\'histoire.'); return; }
@@ -1051,6 +1054,35 @@ function startSleepTimer() {
 }
 function resetSleep() { clearTimeout(P.sleepTimer); P.sleepActive = false; P.sleepPending = false; }
 function sleepNow() { stopAll(); keepAwake(false); P.sleepPending = true; go('sleep'); }
+/* Écran noir : il s'éteint tout seul 2 secondes après le lancement ; un toucher le rallume 2 secondes, le temps de mettre en pause.
+   En pause ou à la fin, il reste allumé 30 secondes. */
+var NOIR = { el: null, t: 0 };
+function noirOk() { return ['player', 'end', 'sleep'].indexOf(screen.name) >= 0; }
+function noirWait() {
+  clearTimeout(NOIR.t);
+  if (!NOIR.el && S.settings.autoNoir !== false && noirOk()) NOIR.t = setTimeout(noirOn, screen.name === 'player' && P.playing ? 2000 : 30000);
+  noirTab();
+}
+function noirOn() {
+  clearTimeout(NOIR.t); if (NOIR.el || !noirOk()) return;
+  var d = document.createElement('div'); d.className = 'dim';
+  d.onclick = function (e) { e.stopPropagation(); noirOff(); };
+  document.body.appendChild(d); document.body.classList.add('noir'); NOIR.el = d;
+  if (!P.playing) keepAwake(false); // rien ne joue : l'appareil peut se mettre en veille
+  noirTab();
+}
+function noirStop() {
+  clearTimeout(NOIR.t);
+  if (NOIR.el) { document.body.removeChild(NOIR.el); NOIR.el = null; document.body.classList.remove('noir'); }
+  noirTab();
+}
+function noirOff() { noirStop(); noirWait(); }
+function noirTab() { if (window.Tablette && Tablette.noir) Tablette.noir(!!NOIR.el, !NOIR.el || !!P.playing); } // appli tablette : baisse aussi la lumière de l'écran
+document.addEventListener('visibilitychange', function () { // écran rallumé avec le bouton de l'appareil
+  if (document.hidden) return;
+  if (P.wake && P.wake.released) { P.wake = null; if (P.playing) keepAwake(true); }
+  if (NOIR.el) noirOff();
+});
 function keepAwake(on) {
   try {
     if (on && navigator.wakeLock && !P.wake) navigator.wakeLock.request('screen').then(function (w) { P.wake = w; }).catch(function () {});
@@ -1207,6 +1239,7 @@ function tabSettings() {
     '<div class="box"><div class="h3">👧 Pour les enfants</div>' +
     '<label class="chk"><input type="checkbox" data-set="speakChoices"' + (s.speakChoices ? ' checked' : '') + '> Lire les choix à voix haute (1 toucher = entendre, 2 touchers = choisir)</label>' +
     '<label class="chk"><input type="checkbox" data-set="announceTitles"' + (s.announceTitles ? ' checked' : '') + '> Annoncer aussi le nom des univers et des histoires avant de les lancer</label>' +
+    '<label class="chk"><input type="checkbox" data-set="autoNoir"' + (s.autoNoir !== false ? ' checked' : '') + '> Écran noir pendant l\'histoire (un toucher le rallume 2 secondes)</label>' +
     '<label class="chk"><input type="checkbox" data-set="fullscreen"' + (s.fullscreen ? ' checked' : '') + '> Plein écran automatique</label></div>';
 }
 function tabBackup() {
@@ -1250,6 +1283,7 @@ function renderModal() {
   modalEl.innerHTML = '<div class="m-back"><div class="m-box"><div class="h3">' + (M.isNew ? 'Nouvel univers' : 'Modifier l\'univers') + '</div>' +
     '<label class="f">Nom</label><input type="text" data-mf="name" value="' + esc(f.name) + '" placeholder="Ex : Les animaux">' +
     '<label class="f">Image</label>' + artPicker('modal', f.art, f.color) +
+    '<label class="f">À savoir pour l\'IA (facultatif)</label><textarea rows="4" data-mf="facts" placeholder="' + FACTS_PH + '">' + esc(factsOf(f)) + '</textarea>' +
     '<label class="f">Couleur</label><div class="swatches">' + COLORS.map(function (c) { return '<button data-a="folderColor" data-c="' + c + '" class="' + (c === f.color ? 'on' : '') + '" style="background:' + c + '"></button>'; }).join('') + '</div>' +
     '<div class="row" style="margin-top:16px">' + (M.isNew ? '' : '<button class="btn danger" data-a="deleteFolder">Supprimer</button>') + '<span class="sp"></span>' +
     '<button class="btn" data-a="closeModal">Annuler</button><button class="btn primary" data-a="saveFolder">Enregistrer</button></div></div></div>';
@@ -1319,7 +1353,7 @@ function openEditor(sid, fid) {
   var st;
   if (sid) st = clone(storyById(sid));
   else { var r = uid(); st = { id: uid(), folderId: fid, title: '', art: { emoji: '📖' }, order: storiesOf(fid).length, rootId: r, nodes: {} }; st.nodes[r] = newNode(r); }
-  E = { story: st, isNew: !sid, pending: {}, dirty: false }; GAL.open = null;
+  E = { story: st, isNew: !sid, pending: {}, dirty: false }; GAL.open = null; RW.note = '';
   go('editor');
 }
 function renderEditor() {
@@ -1333,6 +1367,7 @@ function renderEditor() {
     '<button class="btn small" data-a="ambPreview">▶ Écouter</button><button class="btn small" data-a="stopPreview">⏹</button></div>' +
     '<div class="muted">Bruitage ou petite musique joués doucement sous la voix. « Automatique » choisit d\'après les mots de l\'histoire (mer, forêt, nuit…).</div></div>' +
     (E.ai ? '<div class="box ai-banner">✨ <b>Histoire écrite par l\'IA.</b> Relisez et écoutez les passages (bouton ▶ Écouter), modifiez ce que vous voulez, changez les images, puis touchez <b>Enregistrer</b>. Pour une voix de conteur expressive, choisissez <b>🎙️ Voix IA expressive</b> en bas de page puis <b>Enregistrer les voix</b>.</div>' : '') +
+    rwHTML() +
     '<div class="box"><div class="h3">Déroulé de l\'histoire</div><p class="muted">Histoire simple : un seul son, raconté en entier. Histoire à choix : l\'enfant répond d\'abord à une ou plusieurs <b>questions</b> (le héros, le lieu…), puis l\'<b>histoire</b> correspondant à ses choix est racontée en entier, sans interruption. Ajouter un choix transforme le passage en question.</p>' +
     nodeHTML(s.rootId, 0, '') + '</div>' + recBoxHTML() +
     (E.isNew ? '' : '<div class="box"><button class="btn danger" data-a="deleteStory">🗑 Supprimer cette histoire</button></div>') +
@@ -1354,7 +1389,7 @@ function nodeHTML(nid, depth, label) {
     h += '<textarea rows="' + (isQ ? 2 : 6) + '" style="margin-top:6px" data-n="' + nid + '" data-k="text" placeholder="' + (isQ ? 'Ex : Quel héros veux-tu ?' : 'Écrivez ici l\'histoire qui sera lue à voix haute…') + '">' + esc(n.text) + '</textarea>';
   }
   if (isQ) h += '<div class="muted">Après la question, les noms des choix sont lus à voix haute (réglable).</div>';
-  h += '<div><button class="btn small" data-a="preview" data-id="' + nid + '">▶ Écouter</button><button class="btn small" data-a="stopPreview">⏹ Stop</button></div>';
+  h += '<div><button class="btn small" data-a="preview" data-id="' + nid + '">▶ Écouter</button><button class="btn small" data-a="stopPreview">⏹ Stop</button>' + (!isQ && n.mode === 'tts' && n.text.trim() ? '<button class="btn small" data-a="rwOne" data-id="' + nid + '">✨ Réécrire avec l\'IA</button>' : '') + '</div>';
   h += '<div class="children"><div class="muted ctitle">' + (isQ ? 'L\'enfant choisit parmi :' : '🏁 Ce passage est une histoire complète.') + '</div>' +
     n.children.map(function (c, i) { return nodeHTML(c, depth + 1, (label ? label + '.' : 'Choix ') + (i + 1)); }).join('') +
     '<button class="btn small primary" data-a="addChild" data-id="' + nid + '">+ Ajouter un choix' + (isQ ? '' : ' (pose une question avant)') + '</button></div></div></div>';
@@ -1397,12 +1432,12 @@ function preview(nid) {
   }
 }
 function leaveEditor() {
-  function leave() { stopPreview(); REC.stop = true; E = null; go('parent', { tab: 'stories' }); }
+  function leave() { stopPreview(); rwAbort(); REC.stop = true; E = null; go('parent', { tab: 'stories' }); }
   if (E && E.dirty) askConfirm('Quitter sans enregistrer les modifications ?', 'Quitter').then(function (ok) { if (ok) leave(); });
   else leave();
 }
 function saveEditor(stay) { // stay : enregistre sans quitter l'éditeur (après l'enregistrement des voix)
-  var s = E.story; if (stay !== true) { stopPreview(); REC.stop = true; }
+  var s = E.story; if (stay !== true) { stopPreview(); rwAbort(); REC.stop = true; }
   if (!s.title.trim()) s.title = 'Sans titre';
   var old = storyById(s.id);
   if (old && old.folderId !== s.folderId) s.order = storiesOf(s.folderId).length;
@@ -1456,6 +1491,23 @@ var AI_STEPS = [
   { key: 'object', label: 'Objet', question: 'Quel objet emporter dans l\'aventure ?' }
 ];
 var AI_MAX_COMBOS = 8;
+var AI_WORDS = { short: 280, medium: 700, long: 1400 };
+// Fiche proposée (modifiable) pour les univers où l'IA se trompe.
+var FACTS = [[/bluey/i, 'Bluey (environ 6 ans, bleue) et sa petite sœur Bingo (environ 4 ans, rousse) sont des bouviers australiens. Papa : Bandit (archéologue). Maman : Chilli (travaille à la sécurité de l\'aéroport).\n' +
+  'Ils habitent une grande maison à Brisbane, en Australie. Tous les personnages sont des chiens qui marchent debout sur deux pattes et vivent comme des humains ; ils ne portent en général pas de vêtements.\n' +
+  'Bluey va à l\'école de Calypso avec Rusty, Mackenzie, Chloé, Indy, Honey, Coco, Snickers et Judo (sa voisine). Bingo n\'est PAS dans cette classe : elle va au jardin d\'enfants, avec Madame Retriever et son amie Lila.\n' +
+  'Peluche de Bingo : Floppy, un lapin. Cousines : Muffin et Socks, filles de tonton Stripe et tata Trixie.\n' +
+  'Pas de magie : ce sont des jeux d\'imagination de la vie de tous les jours, avec des règles inventées par les enfants, où les parents jouent pour de vrai. Humour tendre, petite émotion à la fin.']];
+function factsOf(f, hint) {
+  if (f && typeof f.facts === 'string') return f.facts;
+  var t = (f ? f.name : '') + ' ' + (hint || ''), x = FACTS.filter(function (q) { return q[0].test(t); })[0]; return x ? x[1] : '';
+}
+function saveFacts(f, txt) { if (!f || f.facts === txt || (typeof f.facts !== 'string' && txt === factsOf(f))) return Promise.resolve(); f.facts = txt; return dbPut('folders', f.id, f); }
+function factsLines(txt) { return txt.trim() ? ['À savoir sur cet univers (à respecter absolument, c\'est plus fiable que tes souvenirs) :', txt.trim(), ''] : []; }
+function aiFacts() { return AI.facts != null ? AI.facts : factsOf(folderOf(AI.folderId), AI.theme + ' ' + AI.hero); }
+function wordCount(t) { return (String(t || '').match(/[^\s«».,;:!?…–-]+/g) || []).length; }
+function minutesOf(words) { return Math.max(1, Math.round(words / 140)); }
+function wordsAsk(w) { return 'entre ' + w + ' et ' + Math.round(w * 1.2) + ' mots (jamais moins de ' + w + ' : c\'est important, elle doit durer ' + minutesOf(w) + ' minutes à l\'écoute). Pour atteindre cette longueur, raconte plusieurs scènes qui s\'enchaînent, avec des dialogues et des détails, sans répétitions ni remplissage'; }
 function aiSplit(v) {
   var seen = {};
   return String(v || '').split(/\s*[,;\/]\s*|\s+ou\s+/i).map(function (x) { return x.trim(); })
@@ -1471,22 +1523,21 @@ function aiPlan() {
   });
   var combos = [[]];
   steps.forEach(function (st) { var next = []; combos.forEach(function (c) { st.options.forEach(function (o, i) { next.push(c.concat([i])); }); }); combos = next; });
-  var base = { short: 280, medium: 700, long: 1400 }[AI.length];
-  var words = Math.max(150, Math.min(base, Math.floor(7000 / combos.length)));
-  return { steps: steps, fixed: fixed, combos: combos, words: words };
+  var words = AI_WORDS[AI.length]; // peu de versions par demande : au-delà, l'IA les raccourcit toutes
+  return { steps: steps, fixed: fixed, combos: combos, words: words, per: Math.max(1, Math.floor(2800 / words)) };
 }
 function aiPlanText() {
   var p = aiPlan(), n = p.combos.length;
   if (n > AI_MAX_COMBOS) return '⚠️ ' + n + ' combinaisons : c\'est trop (maximum ' + AI_MAX_COMBOS + '). Retirez quelques réponses.';
-  var mins = Math.max(1, Math.round(p.words / 140));
+  var mins = minutesOf(p.words), dem = Math.ceil(n / p.per);
   if (!p.steps.length) return '📖 Histoire simple, sans choix (environ ' + mins + ' min). Mettez plusieurs réponses séparées par des virgules pour que l\'enfant choisisse.';
   return '🎲 L\'enfant fera ' + p.steps.length + ' choix au début (' + p.steps.map(function (s) { return s.label.toLowerCase(); }).join(', ') + '), puis écoutera l\'histoire en entier. ' +
-    n + ' versions seront écrites, d\'environ ' + mins + ' min chacune.';
+    n + ' versions seront écrites, d\'environ ' + mins + ' min chacune' + (dem > 1 ? ', en ' + dem + ' demandes à l\'IA (un peu plus si certaines sont trop courtes)' : '') + '.';
 }
 function aiUpdatePlan() { var el = document.getElementById('aiPlan'); if (el) el.textContent = aiPlanText(); }
 function aiOpen() {
   if (!AI.folderId || (AI.folderId !== '__new' && !folderOf(AI.folderId))) AI.folderId = S.folders.length ? S.folders[0].id : '__new';
-  AI.error = ''; go('ai');
+  AI.error = ''; AI.facts = null; go('ai');
 }
 function aiStep(n, key, label, ph, multi) {
   return '<div class="box"><label class="f ai-label" style="margin-top:0"><span class="stepn">' + n + '</span>' + label + '</label>' +
@@ -1497,12 +1548,13 @@ function aiStep(n, key, label, ph, multi) {
 function aiSelect(key, opts) {
   return '<select data-ai="' + key + '">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (AI[key] === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
 }
+var FACTS_PH = 'Ex : qui est qui, où ils habitent, qui va à quelle école, ce qui n\'existe pas dans la série…';
 function renderAI() {
   clearInterval(AI.timer);
   var head = '<div class="parent"><div class="p-head"><button class="btn" data-a="aiBack">⬅ Retour</button><b>✨ Créer une histoire avec l\'IA</b></div><div class="p-body">';
   if (AI.busy) {
     app.innerHTML = head + '<div class="box ai-busy"><div class="big">✨</div><div class="h3" style="margin-top:14px">L\'IA écrit votre histoire…</div>' +
-      '<p class="muted">Cela prend en général entre 30 secondes et 2 minutes. <span id="aiTime"></span></p><p class="muted" id="aiStatus">' + esc(AI.status || '') + '</p><button class="btn" data-a="aiCancel">Annuler</button></div></div></div>';
+      '<p class="muted">Chaque demande prend en général entre 30 secondes et 2 minutes. <span id="aiTime"></span></p><p id="aiProg">' + esc(AI.prog || '') + '</p><p class="muted" id="aiStatus">' + esc(AI.status || '') + '</p><button class="btn" data-a="aiCancel">Annuler</button></div></div></div>';
     AI.timer = setInterval(function () { var el = document.getElementById('aiTime'); if (el) el.textContent = '(' + Math.round((Date.now() - AI.t0) / 1000) + ' s)'; else clearInterval(AI.timer); }, 1000);
     return;
   }
@@ -1521,26 +1573,28 @@ function renderAI() {
     '<label class="f">Ranger dans l\'univers</label><select data-ai="folderId">' + S.folders.map(function (f) { return '<option value="' + f.id + '"' + (f.id === AI.folderId ? ' selected' : '') + '>' + esc(f.name) + '</option>'; }).join('') +
     '<option value="__new"' + (AI.folderId === '__new' ? ' selected' : '') + '>➕ Nouvel univers « Créées avec l\'IA »</option></select>' +
     (names ? '<label class="chk"><input type="checkbox" data-ai="useNames"' + (AI.useNames ? ' checked' : '') + '> Faire apparaître ' + esc(names) + ' dans l\'histoire' + (aiProv() === 'gemini' ? ' <span class="muted">(avec Gemini gratuit, ces prénoms peuvent être utilisés par Google)</span>' : '') + '</label>' : '') +
+    '<label class="f">À savoir sur cet univers (facultatif)</label><textarea rows="4" data-ai="facts" placeholder="' + FACTS_PH + '">' + esc(aiFacts()) + '</textarea><div class="muted">L\'IA respecte ces informations. Elles sont gardées avec l\'univers pour les prochaines histoires.</div>' +
     '<label class="f">Autre envie ? (facultatif)</label><textarea rows="2" data-ai="extra" placeholder="Ex : avec beaucoup de bruits d\'animaux, une morale sur le partage…">' + esc(AI.extra) + '</textarea></div>' +
     '<div style="text-align:center;margin:10px 0 30px"><button class="btn primary big" data-a="aiGenerate">✨ Écrire l\'histoire</button></div></div></div>';
 }
-function aiPrompt() {
+function aiPrompt(part) { // part : numéros des combinaisons à écrire dans cette demande
   var s = S.settings, plan = AI.plan || aiPlan();
   var tone = { doux: 'douce, apaisante et calme, idéale avant de dormir (la fin invite au repos)', aventure: 'pleine d\'aventure et de rebondissements, mais jamais effrayante', drole: 'drôle, avec des situations amusantes et des mots rigolos', magique: 'magique et poétique, pleine d\'émerveillement' }[AI.tone];
-  var n = plan.combos.length;
+  var n = part.length;
   var lines = ['Crée une histoire audio pour mes enfants.', 'Thème : ' + (AI.theme.trim() || 'libre')];
   plan.fixed.forEach(function (f) { lines.push(f.label + ' : ' + (f.value || 'libre')); });
   lines.push('Ambiance : ' + tone + '.');
   if (AI.useNames && (s.kidsNames || '').trim()) lines.push('Fais apparaître ' + s.kidsNames.trim() + ' comme personnages (des amies du héros qui l\'aident).');
   if (AI.extra.trim()) lines.push('Autre souhait : ' + AI.extra.trim());
-  lines.push('');
+  lines.push(''); lines = lines.concat(factsLines(aiFacts()));
   if (!plan.steps.length) {
-    lines.push('Écris UNE histoire complète (début, aventure, fin heureuse) d\'environ ' + plan.words + ' mots. Renvoie-la dans "stories" avec "index" 1, et laisse "options" vide.');
+    lines.push('Écris UNE histoire complète (début, aventure, fin heureuse), ' + wordsAsk(plan.words) + '. Renvoie-la dans "stories" avec "index" 1, et laisse "options" vide.');
   } else {
     lines.push('Avant l\'écoute, l\'enfant fait ses choix (' + plan.steps.map(function (st) { return st.label.toLowerCase() + ' : ' + st.options.join(' ou '); }).join(' ; ') + '). Ensuite, l\'histoire correspondant à ses choix est racontée en entier, sans interruption.',
-      'Écris donc ' + n + ' versions de l\'histoire, une par combinaison ci-dessous. Chaque version est une histoire complète et autonome (début, aventure, fin heureuse) d\'environ ' + plan.words + ' mots, construite autour des éléments de sa combinaison. Elle ne pose aucune question à l\'enfant et ne mentionne pas les autres options.',
+      'Écris ' + (n > 1 ? n + ' versions de l\'histoire, une par combinaison ci-dessous' : 'la version de l\'histoire qui correspond à la combinaison ci-dessous') + '. Chaque version est une histoire complète et autonome (début, aventure, fin heureuse), ' + wordsAsk(plan.words) + '. Elle est construite autour des éléments de sa combinaison. Elle ne pose aucune question à l\'enfant et ne mentionne pas les autres options.',
       'Combinaisons :');
-    plan.combos.forEach(function (c, i) {
+    part.forEach(function (i) {
+      var c = plan.combos[i];
       lines.push((i + 1) + '. ' + plan.steps.map(function (st, k) { return st.label + ' : ' + st.options[c[k]]; }).join(' ; '));
     });
     lines.push('', 'Dans "stories", renvoie exactement ' + n + ' éléments, avec "index" = le numéro de la combinaison et "text" = l\'histoire.',
@@ -1553,6 +1607,7 @@ function aiSystem() {
   return 'Tu es un auteur d\'histoires audio pour jeunes enfants. Tes textes sont lus à voix haute par une synthèse vocale française à des enfants de ' + (S.settings.kidsAge || '5') + ' ans.\n' +
     'Écris en français simple, chaleureux et vivant, avec des phrases courtes faciles à suivre à l\'oreille. Des dialogues sont bienvenus (avec des guillemets « »).\n' +
     'Le contenu doit convenir à de jeunes enfants : aucune violence, rien d\'effrayant ni de triste, pas de méchant cruel ; les difficultés se résolvent par l\'entraide, la gentillesse ou l\'astuce, et chaque fin est heureuse et rassurante.\n' +
+    'Si les personnages viennent d\'une série, d\'un film ou d\'un jeu connu, reste fidèle à l\'original : noms, âges, famille, amis, école, métiers, lieux, objets, pouvoirs, apparence, façon de se déplacer et de parler, ton. Ne mélange pas les entourages des personnages. N\'utilise que ce dont tu es sûr ; en cas de doute, reste vague ou invente un personnage de passage plutôt que d\'attribuer un détail faux.\n' +
     'Le champ "text" ne contient que la narration à lire : pas de titre, pas d\'emoji, pas de liste, pas de markdown, pas d\'indication de mise en scène.\n' +
     'Pour que la voix française prononce bien, écris les mots et noms anglais ou inventés avec l\'orthographe française habituelle et ses accents (par exemple Pokéball, Pokémon), et n\'emploie pas de sigles ni d\'abréviations.';
 }
@@ -1571,7 +1626,7 @@ function aiProv() { return IN_CLAUDE ? 'claudeapp' : S.settings.aiProvider; }
 function callClaudeApp(signal) {
   return window.claude.use('sample').then(function (sample) {
     if (!sample) throw new Error('L\'IA de Claude n\'est pas disponible dans cette vue.');
-    var input = aiSystem() + '\n\n' + aiPrompt() + '\n\n' + AI_FORMAT_HINT;
+    var input = aiSystem() + '\n\n' + AI.prompt + '\n\n' + AI_FORMAT_HINT;
     var opts = { cache: false }; if (signal) opts.signal = signal;
     return sample.json(input, opts);
   }).catch(function (e) {
@@ -1660,7 +1715,7 @@ function callGemini(signal) {
       headers: { 'content-type': 'application/json', 'x-goog-api-key': S.settings.geminiKey.trim() },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: aiSystem() }] },
-        contents: [{ role: 'user', parts: [{ text: aiPrompt() + '\n\n' + AI_FORMAT_HINT }] }],
+        contents: [{ role: 'user', parts: [{ text: AI.prompt + '\n\n' + AI_FORMAT_HINT }] }],
         generationConfig: gc
       })
     };
@@ -1704,7 +1759,7 @@ function callClaude(signal) {
     model: 'claude-opus-5-5',
     max_tokens: 32000,
     system: aiSystem(),
-    messages: [{ role: 'user', content: aiPrompt() }],
+    messages: [{ role: 'user', content: AI.prompt }],
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: AI_SCHEMA } },
     fallbacks: 'default'
   };
@@ -1726,23 +1781,65 @@ function callClaude(signal) {
     return aiParse((j.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join(''));
   });
 }
+function aiCaller() { var p = aiProv(); return p === 'claudeapp' ? callClaudeApp : p === 'gemini' ? callGemini : callClaude; }
+function aiProg(t) { AI.prog = t; var el = document.getElementById('aiProg'); if (el) el.textContent = t; }
+function aiLonger(prompt, text, words) { // si le texte est nettement trop court, une 2e demande pour l'étoffer ; sinon on garde le premier
+  var n = wordCount(text); if (n >= words * 0.7) return Promise.resolve(text);
+  AI.prompt = prompt + '\n\nVoici une première version, trop courte (' + n + ' mots) :\n"""\n' + text + '\n"""\nRéécris-la en entier en la développant : au moins ' + words + ' mots, avec de nouvelles scènes et des dialogues.';
+  return aiCaller()(AI.signal).then(function (res) {
+    var t = String((res && res.stories && res.stories[0] && res.stories[0].text) || '').trim();
+    return wordCount(t) > n ? t : text;
+  }, function (e) { if (e && e.name === 'AbortError') throw e; AI.noMore = true; return text; });
+}
+// Écrit les versions par petits groupes. Ce qui est déjà écrit est gardé si une demande échoue.
+function aiWriteAll() {
+  var plan = AI.plan, got = AI.got, n = plan.combos.length;
+  function left() { return plan.combos.map(function (c, i) { return i; }).filter(function (i) { return !got.st[i]; }); }
+  function write() {
+    var todo = left(); if (!todo.length) return lengthen(0);
+    var part = todo.slice(0, plan.per), before = todo.length;
+    aiProg(n > plan.per ? (n - before) + ' version' + (n - before > 1 ? 's' : '') + ' écrite' + (n - before > 1 ? 's' : '') + ' sur ' + n : '');
+    AI.prompt = aiPrompt(part);
+    return aiCaller()(AI.signal).then(function (res) {
+      var list = (res && res.stories) || [];
+      part.forEach(function (i, k) {
+        var s = list.filter(function (x) { return x && x.index === i + 1; })[0] || (list.length === part.length ? list[k] : null), t = String((s && s.text) || '').trim();
+        if (t) got.st[i] = t;
+      });
+      if (!got.title && res) { got.title = res.title; got.emoji = res.emoji; }
+      got.options = got.options.concat((res && res.options) || []);
+      if (left().length === before) throw new Error('L\'histoire reçue est vide, réessayez.');
+      return write();
+    });
+  }
+  function lengthen(i) {
+    if (i >= n || AI.noMore) return Promise.resolve({ title: got.title, emoji: got.emoji, options: got.options, stories: plan.combos.map(function (c, k) { return { index: k + 1, text: got.st[k] }; }) });
+    if (got.long[i] || wordCount(got.st[i]) >= plan.words * 0.7) return lengthen(i + 1);
+    aiProg('Version ' + (i + 1) + ' sur ' + n + ' trop courte : l\'IA la développe');
+    return aiLonger(aiPrompt([i]), got.st[i], plan.words).then(function (t) { got.st[i] = t; got.long[i] = !AI.noMore; return lengthen(i + 1); });
+  }
+  return write();
+}
 function aiGenerate() {
   if (!aiKeyOk()) { toast('Ajoutez d\'abord votre clé API dans Réglages.'); return; }
   if (!AI.theme.trim() && !AI.hero.trim()) { toast('Indiquez au moins un thème ou un héros.'); return; }
   AI.plan = aiPlan();
   if (AI.plan.combos.length > AI_MAX_COMBOS) { toast('Trop de combinaisons (maximum ' + AI_MAX_COMBOS + ') : retirez quelques réponses.', 4000); return; }
-  AI.busy = true; AI.error = ''; AI.status = ''; AI.t0 = Date.now(); renderAI();
+  var key = JSON.stringify([AI.theme, AI.hero, AI.place, AI.object, AI.length, AI.tone, AI.extra, AI.useNames, aiFacts()]);
+  if (!AI.got || AI.got.key !== key) AI.got = { key: key, st: {}, long: {}, options: [], title: '', emoji: '' }; // sinon : on reprend où ça s'était arrêté
+  if (AI.facts != null) saveFacts(folderOf(AI.folderId), AI.facts);
+  AI.busy = true; AI.error = ''; AI.status = ''; AI.prog = ''; AI.noMore = false; AI.t0 = Date.now(); renderAI();
   var ctrl = window.AbortController ? new AbortController() : null; AI.ctrl = ctrl;
-  var prov = aiProv(), call = prov === 'claudeapp' ? callClaudeApp : prov === 'gemini' ? callGemini : callClaude;
-  call(ctrl && ctrl.signal).then(function (res) {
+  AI.signal = ctrl && ctrl.signal;
+  aiWriteAll().then(function (res) {
     if (AI.ctrl !== ctrl) return; // annulé entre-temps
-    if (!res || !res.stories || !res.stories.length) throw new Error('L\'histoire reçue est vide, réessayez.');
-    if (res.stories.length < AI.plan.combos.length) throw new Error('L\'IA n\'a pas écrit toutes les versions (' + res.stories.length + ' sur ' + AI.plan.combos.length + '). Réessayez, ou choisissez une durée plus courte.');
-    return aiFinish(res);
+    AI.got = null; return aiFinish(res);
   }).catch(function (e) {
     if (AI.ctrl !== ctrl) return;
     AI.busy = false; AI.ctrl = null;
     AI.error = e && e.name === 'AbortError' ? '' : (e instanceof TypeError ? 'Impossible de joindre le service. La tablette est-elle connectée à Internet ?' : (e && e.message) || String(e));
+    var ok = AI.got ? Object.keys(AI.got.st).length : 0;
+    if (AI.error && ok) AI.error = AI.error.replace(/[.\s]*$/, '. ') + ok + ' version' + (ok > 1 ? 's sont déjà écrites et gardées' : ' est déjà écrite et gardée') + ' : touchez à nouveau « Écrire l\'histoire » sans rien changer pour continuer.';
     renderAI();
   });
 }
@@ -1778,9 +1875,89 @@ function aiFinish(res) {
   }
   return make.then(function (fid) {
     AI.busy = false; AI.ctrl = null; clearInterval(AI.timer);
-    E = { story: aiToStory(res, fid), isNew: true, pending: {}, dirty: true, ai: true };
+    RW.note = ''; E = { story: aiToStory(res, fid), isNew: true, pending: {}, dirty: true, ai: true };
     go('editor');
     toast('Histoire écrite ✔ Relisez-la avant d\'enregistrer.', 4000);
+  });
+}
+
+/* ----- Réécrire seulement certaines versions d'une histoire ----- */
+var RW = { busy: false, ctrl: null, note: '' };
+function leavesOf(s) { // les histoires complètes, avec le chemin de choix qui y mène
+  var out = [];
+  (function walk(id, path) {
+    var n = s.nodes[id]; if (!n) return; if (n.title) path = path.concat([n.title]);
+    if (n.children.length) n.children.forEach(function (c) { walk(c, path); }); else out.push({ id: id, n: n, path: path });
+  })(s.rootId, []);
+  return out;
+}
+function rwHTML() {
+  var s = E.story, l = leavesOf(s).filter(function (x) { return x.n.mode === 'tts' && x.n.text.trim(); }); if (!l.length) return '';
+  var w = E.rw = E.rw || { sel: {}, ask: '', len: 'medium', facts: null }, old = E.old || {}, f = folderOf(s.folderId);
+  var nb = l.filter(function (x) { return w.sel[x.id]; }).length;
+  return '<div class="box" id="rwBox"><div class="h3">✨ Réécrire avec l\'IA</div><p class="muted">Cochez seulement ce qui est raté : le reste de l\'histoire ne change pas.</p>' +
+    l.map(function (x) {
+      var k = wordCount(x.n.text);
+      return '<div class="row"><label class="chk" style="flex:1;min-width:200px"><input type="checkbox" data-rw="sel" data-id="' + x.id + '"' + (w.sel[x.id] ? ' checked' : '') + (RW.busy ? ' disabled' : '') + '><span>' + esc(x.path.join(' · ') || 'L\'histoire') +
+        ' <span class="muted">(environ ' + minutesOf(k) + ' min, ' + k + ' mots)</span>' + (old[x.id] != null ? '<span class="badge">réécrite</span>' : '') + '</span></label>' +
+        (old[x.id] != null && !RW.busy ? '<button class="btn small" data-a="rwUndo" data-id="' + x.id + '">↩ Reprendre l\'ancienne</button>' : '') + '</div>';
+    }).join('') +
+    (RW.busy ? '' : (l.length > 1 ? '<button class="btn small" data-a="rwAll">' + (nb === l.length ? 'Tout décocher' : 'Tout cocher') + '</button>' : '')) +
+    '<label class="f">Que faut-il corriger ? (facultatif)</label><textarea rows="2" data-rw="ask" placeholder="Ex : Bingo ne va pas à la même école que Bluey ; ajoute maman Chilli…">' + esc(w.ask) + '</textarea>' +
+    '<label class="f">À savoir sur l\'univers « ' + esc(f ? f.name : '') + ' » (gardé pour les prochaines histoires)</label><textarea rows="5" data-rw="facts" placeholder="' + FACTS_PH + '">' + esc(rwFacts()) + '</textarea>' +
+    '<label class="f">Durée d\'écoute</label><select data-rw="len">' + [['medium', 'Moyenne (environ 5 minutes)'], ['long', 'Longue (environ 10 minutes)'], ['short', 'Courte (environ 2 minutes)'], ['same', 'Garder la longueur actuelle']].map(function (o) { return '<option value="' + o[0] + '"' + (w.len === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+    (RW.note ? '<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#fff3cd;color:#664d03">' + esc(RW.note) + '</div>' : '') +
+    (RW.busy ? '<p id="aiProg">' + esc(AI.prog || '') + '</p><p class="muted" id="aiStatus">' + esc(AI.status || '') + '</p><button class="btn" data-a="rwStop">⏹ Arrêter</button>'
+      : '<div style="margin-top:10px"><button class="btn primary" data-a="rwGo">✨ Réécrire' + (nb ? ' (' + nb + ')' : '') + '</button></div>' +
+        (aiKeyOk() ? '<div class="muted">1 ou 2 demandes à l\'IA par histoire cochée.</div>' : '<div class="muted">⚠️ Ajoutez d\'abord votre clé API dans Réglages (rubrique IA).</div>')) + '</div>';
+}
+function rwFacts() { return E.rw && E.rw.facts != null ? E.rw.facts : factsOf(folderOf(E.story.folderId), E.story.title); }
+function rwRefresh() { var b = document.getElementById('rwBox'); if (b && E) b.outerHTML = rwHTML(); }
+function rwAbort() { if (RW.ctrl) RW.ctrl.abort(); RW.ctrl = null; RW.busy = false; RW.note = ''; }
+function rwPrompt(s, x, words) {
+  var f = folderOf(s.folderId), k = S.settings, w = E.rw;
+  var others = leavesOf(s).map(function (y) { return y.path.join(' + '); }).filter(Boolean);
+  return ['Voici une histoire audio pour mes enfants à réécrire, car elle est ratée ou trop courte.', 'Univers : ' + (f ? f.name : 'libre'), 'Titre : ' + s.title]
+    .concat(x.path.length ? ['Choix faits par l\'enfant, au centre de cette version : ' + x.path.join(' ; ')] : [], [''], factsLines(rwFacts()),
+      ['Texte actuel :', '"""', x.n.text.trim(), '"""', ''],
+      w.ask.trim() ? ['À corriger en priorité : ' + w.ask.trim(), ''] : [],
+      ['Réécris-la en entier : garde les bonnes idées et le ton, corrige les incohérences avec l\'univers d\'origine et ce qui sonne faux. Le résultat est une histoire complète et autonome (début, aventure, fin heureuse), ' + wordsAsk(words) + '.',
+        'Elle ne pose aucune question à l\'enfant' + (others.length > 1 ? ' et ne mentionne pas les autres versions' : '') + '.',
+        'Renvoie-la dans "stories" (un seul élément, "index" 1, "text" = l\'histoire). Laisse "options" vide, et reprends le titre actuel dans "title" avec un "emoji".']).join('\n');
+}
+function rwGo() {
+  if (RW.busy || !E) return;
+  if (REC.busy) { toast('Attendez la fin de l\'enregistrement des voix.'); return; }
+  if (!aiKeyOk()) { toast('Ajoutez d\'abord votre clé API dans Réglages.', 5000); return; }
+  var s = E.story, w = E.rw, l = leavesOf(s).filter(function (x) { return w.sel[x.id] && x.n.mode === 'tts' && x.n.text.trim(); });
+  if (!l.length) { toast('Cochez d\'abord les histoires à réécrire.'); return; }
+  if (w.facts != null) saveFacts(folderOf(s.folderId), w.facts);
+  var ctrl = RW.ctrl = window.AbortController ? new AbortController() : { abort: function () {} }, done = 0;
+  RW.busy = true; RW.note = ''; AI.status = ''; AI.signal = ctrl.signal; AI.noMore = false; renderEditor();
+  function mine() { return E && E.story === s && RW.ctrl === ctrl; }
+  function next() {
+    if (done >= l.length) return Promise.resolve();
+    var x = l[done], words = w.len === 'same' ? Math.max(120, wordCount(x.n.text)) : AI_WORDS[w.len], p = rwPrompt(s, x, words);
+    aiProg('⏳ ' + (done + 1) + ' sur ' + l.length + ' : ' + (x.path.join(' · ') || 'l\'histoire') + ' (30 secondes à 2 minutes)');
+    AI.prompt = p;
+    return aiCaller()(AI.signal).then(function (res) {
+      var t = String((res && res.stories && res.stories[0] && res.stories[0].text) || '').trim();
+      if (!t) throw new Error('L\'histoire reçue est vide, réessayez.');
+      return mine() ? aiLonger(p, t, words) : t;
+    }).then(function (t) {
+      if (!mine()) return;
+      E.old = E.old || {}; if (E.old[x.id] == null) E.old[x.id] = x.n.text;
+      x.n.text = t; w.sel[x.id] = false; E.dirty = true; done++; renderEditor();
+      return next();
+    });
+  }
+  function end(note) { RW.busy = false; RW.ctrl = null; RW.note = note; renderEditor(); }
+  next().then(function () {
+    if (!mine()) return;
+    end('✔ ' + done + ' histoire' + (done > 1 ? 's réécrites' : ' réécrite') + '. Relisez plus bas, puis ' + (storyVoiceSrc(s) === 'ai' ? 'touchez « Compléter / mettre à jour » dans « Voix de lecture » pour enregistrer les nouvelles voix (l\'histoire est enregistrée en même temps).' : 'touchez « Enregistrer » en haut.'));
+  }, function (e) {
+    if (!mine()) return;
+    end('⚠️ ' + (e instanceof TypeError ? 'Impossible de joindre le service. Êtes-vous connecté à Internet ?' : (e && e.message) || String(e)) + (done ? ' ' + done + ' déjà réécrite' + (done > 1 ? 's' : '') + ' (gardée' + (done > 1 ? 's' : '') + ').' : ''));
   });
 }
 
@@ -2222,7 +2399,7 @@ var A = {
   toggle: togglePlay,
   replay: function () { if (screen.name === 'choices') { stopAll(); playQuestion(); } else playNode(P.nodeId); },
   again: function () { startStory(P.story.id); },
-  dim: function () { var d = document.createElement('div'); d.className = 'dim'; d.textContent = 'Touche l\'écran pour rallumer'; d.onclick = function (e) { e.stopPropagation(); document.body.removeChild(d); }; document.body.appendChild(d); },
+  dim: function () { noirOn(); },
   choice: function (el) {
     var id = el.dataset.id, c = P.story.nodes[id];
     if (S.settings.speakChoices && P.sel !== id) {
@@ -2363,6 +2540,11 @@ var A = {
       removeSubtree(id); E.dirty = true; renderEditor();
     });
   },
+  rwGo: rwGo,
+  rwStop: function () { if (RW.ctrl) RW.ctrl.abort(); RW.ctrl = null; RW.busy = false; RW.note = 'Réécriture arrêtée. Ce qui était déjà réécrit est gardé.'; renderEditor(); },
+  rwAll: function () { var l = leavesOf(E.story), all = l.every(function (x) { return x.n.mode !== 'tts' || !x.n.text.trim() || E.rw.sel[x.id]; }); l.forEach(function (x) { E.rw.sel[x.id] = !all; }); rwRefresh(); },
+  rwOne: function (el) { if (RW.busy) return; E.rw.sel = {}; E.rw.sel[el.dataset.id] = true; rwRefresh(); document.getElementById('rwBox').scrollIntoView(); },
+  rwUndo: function (el) { var id = el.dataset.id; if (!E.old || E.old[id] == null) return; E.story.nodes[id].text = E.old[id]; delete E.old[id]; E.dirty = true; renderEditor(); toast('Ancienne version remise.'); },
   preview: function (el) { preview(el.dataset.id); },
   stopPreview: stopPreview,
   ambPreview: ambPreview,
@@ -2409,7 +2591,8 @@ function onField(e) {
     return;
   }
   if (d.mf && M) { M.obj[d.mf] = t.value; return; }
-  if (d.ai) { AI[d.ai] = t.type === 'checkbox' ? t.checked : t.value; aiUpdatePlan(); return; }
+  if (d.ai) { AI[d.ai] = t.type === 'checkbox' ? t.checked : t.value; if (d.ai === 'folderId') { AI.facts = null; renderAI(); } else aiUpdatePlan(); return; }
+  if (d.rw && E && E.rw) { if (d.rw === 'sel') { E.rw.sel[d.id] = t.checked; rwRefresh(); } else E.rw[d.rw] = t.value; return; }
   if (E && screen.name === 'editor') {
     if (d.f) { E.story[d.f] = t.value; E.dirty = true; if (d.f === 'folderId') renderEditor(); }
     else if (d.n) { E.story.nodes[d.n][d.k] = t.value; E.dirty = true; }
